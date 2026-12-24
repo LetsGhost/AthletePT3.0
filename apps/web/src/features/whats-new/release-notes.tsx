@@ -107,6 +107,51 @@ function protocolPreview(name: string) {
 
 export const releaseNotes: WhatsNewRelease[] = [
   {
+    id: "3.6",
+    version: "3.6",
+    date: "2026-12-24",
+    items: [
+      {
+        title: "Spontane Übung aus dem Katalog",
+        text: "Füg im Training Übungen aus dem Katalog oder von einem anderen Trainingstag hinzu, mit deinen Werten vom letzten Mal. Du entscheidest, ob sie für Fortschritt und Challenges zählen.",
+        icon: ListPlus,
+        roles: ["athlete"],
+        preview: (
+          <PreviewStack>
+            <PreviewInput label="Übung" value="Rudern" focused />
+            <PreviewRow variant="highlight">
+              <PreviewTextGroup grow>
+                <PreviewText>Rudern Kabelzug</PreviewText>
+                <PreviewText size="sm" muted>
+                  Im Plan: Pull · Zuletzt am 15.12.
+                </PreviewText>
+              </PreviewTextGroup>
+              <PreviewCheck />
+            </PreviewRow>
+          </PreviewStack>
+        ),
+      },
+      {
+        title: "Spontane Übungen zählen mit",
+        text: "Fügt ein Athlet im Training eine Katalogübung hinzu, siehst du sie jetzt auch in seiner Übungsentwicklung. „Zählt nicht“ zeigt dir, wenn er sie ausgenommen hat.",
+        icon: ListPlus,
+        roles: ["coach"],
+        preview: (
+          <PreviewCard>
+            <PreviewText>Rudern Kabelzug</PreviewText>
+            <PreviewRow>
+              <PreviewChip>Spontan hinzugefügt</PreviewChip>
+              <PreviewChip>Zählt nicht</PreviewChip>
+            </PreviewRow>
+            <PreviewText size="sm" muted>
+              3 × 10 Wdh. · 42,5 kg
+            </PreviewText>
+          </PreviewCard>
+        ),
+      },
+    ],
+  },
+  {
     id: "3.5",
     version: "3.5",
     date: "2026-11-05",

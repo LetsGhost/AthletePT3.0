@@ -1,5 +1,6 @@
 import type {
   CompleteWorkoutResponse,
+  ExerciseOptionsResponse,
   SkipWorkoutRequest,
   StartWorkoutRequest,
   UpdateWeeklyActivitiesRequest,
@@ -27,6 +28,7 @@ export const workoutKeys = {
   myWeek: (week: string | null) => [...workoutKeys.myWeeks(), week] as const,
   myList: () => [...workoutKeys.all, "my-list"] as const,
   mine: (id: string) => [...workoutKeys.all, "mine", id] as const,
+  options: (id: string, search: string) => [...workoutKeys.all, "options", id, search] as const,
   athlete: (athleteId: string) => [...workoutKeys.all, "athlete", athleteId] as const,
   athleteWeek: (athleteId: string, week: string | null) =>
     [...workoutKeys.athlete(athleteId), "week", week] as const,
@@ -67,6 +69,19 @@ export function useMyWorkout(id: string) {
     queryFn: () => api<WorkoutLog>(`/me/workout-logs/${encodeURIComponent(id)}`),
     // Während des Trainings nicht im Hintergrund neu laden, das Formular ist die Quelle.
     refetchOnWindowFocus: false,
+  });
+}
+
+/** Übungen zum spontanen Hinzufügen, ohne `search` Vorschläge aus Plan und letzten Trainings. */
+export function useExerciseOptions(logId: string, search = "") {
+  const query = search ? `?${new URLSearchParams({ search })}` : "";
+  return useQuery({
+    queryKey: workoutKeys.options(logId, search),
+    queryFn: () =>
+      api<ExerciseOptionsResponse>(
+        `/me/workout-logs/${encodeURIComponent(logId)}/exercise-options${query}`,
+      ),
+    placeholderData: search ? keepPreviousData : undefined,
   });
 }
 

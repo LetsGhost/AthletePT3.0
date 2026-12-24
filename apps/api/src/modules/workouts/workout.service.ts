@@ -26,6 +26,8 @@ import { ConflictError, NotFoundError, ValidationError } from "../../lib/errors"
 import type { AuthContext } from "../../types/express";
 import { getAccessibleAthlete, getAthleteOfCoach } from "../athletes/athlete-access";
 import { updatesAfterWorkout } from "../challenges/challenge.service";
+import { resolveMerged } from "../exercises/exercise-merge";
+import { ExerciseModel } from "../exercises/exercise.model";
 import { durationMinutes } from "../stats/activity.service";
 import {
   WORKOUT_STATS_VERSION,
@@ -36,6 +38,7 @@ import { toWriteSourceDto, type WriteSourceInput } from "../api-keys/write-sourc
 import { toDayDtos } from "../plans/plan-content";
 import type { StoredDay, StoredSet } from "../plans/plan-content.model";
 import { TrainingPlanModel, type StoredPlan } from "../plans/plan.model";
+import { loadTrainingCatalog } from "./training-catalog";
 import {
   WorkoutLogModel,
   type StoredWorkoutExercise,
@@ -71,7 +74,7 @@ function toSetDto(set: StoredWorkoutSet) {
   };
 }
 
-function toTargetDto(t: StoredSet) {
+export function toTargetDto(t: StoredSet) {
   return {
     kind: t.kind,
     repsMin: t.repsMin ?? null,
@@ -106,9 +109,9 @@ export function toSummary(log: StoredWorkoutLog): WorkoutLogSummary {
 /**
  * Zuletzt geschaffte Sätze je Übung aus abgeschlossenen Protokollen bis einschließlich `date`
  * (ohne das Protokoll selbst). Zählt nur Übungen, die nicht ausgelassen wurden, mindestens
- * einen erledigten Satz haben und nicht abweichend (anderes Gerät/Gym) waren.
+ * einen erledigten Satz haben, nicht abweichend (anderes Gerät/Gym) waren und zählen sollen.
  */
-async function previousPerformances(
+export async function previousPerformances(
   athleteId: Types.ObjectId,
   exerciseIds: readonly Types.ObjectId[],
   date: string,
@@ -135,6 +138,7 @@ async function previousPerformances(
         "exercises.skipped": false,
         // Ältere Protokolle haben das Feld nicht.
         "exercises.deviating": { $ne: true },
+        "exercises.counted": { $ne: false },
         "exercises.sets.done": true,
       },
     },
@@ -183,6 +187,7 @@ export async function getExerciseLog(
       $match: {
         "exercises.exerciseId": exercise,
         "exercises.skipped": false,
+        "exercises.counted": { $ne: false },
         "exercises.sets.done": true,
       },
     },
@@ -226,6 +231,7 @@ async function toLogDto(log: StoredWorkoutLog, viewer: "athlete" | "coach"): Pro
     exercises: log.exercises.map((x) => ({
       id: x._id.toString(),
       custom: !x.planExerciseId,
+      counted: x.counted !== false,
       planExerciseId: x.planExerciseId?.toString() ?? null,
       exerciseId: x.exerciseId?.toString() ?? null,
       exerciseName: x.exerciseName,
@@ -321,7 +327,7 @@ async function exercisesFromDay(
   });
 }
 
-async function findOwnLog(athleteId: string, logId: string) {
+export async function findOwnLog(athleteId: string, logId: string) {
   const log = await WorkoutLogModel.findOne({ _id: logId, athleteId }).lean<StoredWorkoutLog>();
   if (!log) throw new NotFoundError("Training nicht gefunden");
   return log;
@@ -434,7 +440,7 @@ function assertEditable(log: StoredWorkoutLog) {
   }
 }
 
-/** Neue spontane Übung: ohne Plan- und Katalogeintrag, Name und Vorgabe setzt `custom`. */
+/** Neue spontane Übung: ohne Planeintrag, alles Weitere setzt `custom`. */
 function customExercise(id: string): StoredWorkoutExercise {
   return {
     _id: new Types.ObjectId(id),
@@ -451,12 +457,54 @@ function customExercise(id: string): StoredWorkoutExercise {
   };
 }
 
+type CatalogLink = Pick<StoredWorkoutExercise, "exerciseId" | "exerciseName">;
+
+/**
+ * Verknüpfung spontaner Übungen mit dem Katalog, je ID im Protokoll. Ersetzte Übungen werden auf
+ * ihre Nachfolgerin umgeleitet. Was der Athlet nicht (mehr) sieht, fehlt in der Map und wird damit
+ * zur freien Übung. Bestehende Verknüpfungen bleiben ohne neue Prüfung.
+ */
+async function linkCustomExercises(log: StoredWorkoutLog, input: UpdateInput) {
+  const stored = new Map(log.exercises.map((x) => [x._id.toString(), x]));
+  const links = new Map<string, CatalogLink>();
+  const changed: { id: string; exerciseId: string }[] = [];
+  for (const { id, custom } of input.exercises) {
+    if (!custom || custom.exerciseId === null) continue;
+    const base = stored.get(id);
+    const kept = base?.exerciseId?.toString();
+    if (base && kept && (custom.exerciseId === undefined || custom.exerciseId === kept)) {
+      links.set(id, base);
+    } else if (custom.exerciseId) {
+      changed.push({ id, exerciseId: custom.exerciseId });
+    }
+  }
+  if (changed.length === 0) return links;
+
+  const redirects = await resolveMerged(changed.map((x) => x.exerciseId));
+  const current = (exerciseId: string) => redirects.get(exerciseId) ?? exerciseId;
+  const { visible } = await loadTrainingCatalog(log.athleteId);
+  const exercises = await ExerciseModel.find(
+    { $and: [visible, { _id: { $in: changed.map((x) => current(x.exerciseId)) } }] },
+    { name: 1 },
+  );
+  const byId = new Map(exercises.map((x) => [x._id.toString(), x]));
+  for (const { id, exerciseId } of changed) {
+    const exercise = byId.get(current(exerciseId));
+    if (exercise) links.set(id, { exerciseId: exercise._id, exerciseName: exercise.name });
+  }
+  return links;
+}
+
 /**
  * Übernimmt die Eingaben in der Reihenfolge der Anfrage. Übungen aus dem Plan müssen alle dabei
  * sein; Art und Vorgabe ihrer Sätze bleiben vom Server (Index in `targets`). Spontane Übungen
- * übernehmen Name, Pause und Vorgabe aus `custom`.
+ * übernehmen Pause und Vorgabe aus `custom`, den Namen aus dem Katalog (`links`) oder `custom`.
  */
-function applyInput(log: StoredWorkoutLog, input: UpdateInput) {
+function applyInput(
+  log: StoredWorkoutLog,
+  input: UpdateInput,
+  links: ReadonlyMap<string, CatalogLink>,
+) {
   const stored = new Map(log.exercises.map((x) => [x._id.toString(), x]));
   const ids = new Set(input.exercises.map((x) => x.id));
   const matches =
@@ -485,7 +533,9 @@ function applyInput(log: StoredWorkoutLog, input: UpdateInput) {
     const exercise = entry.custom
       ? {
           ...base,
-          exerciseName: entry.custom.name,
+          exerciseId: links.get(entry.id)?.exerciseId ?? null,
+          exerciseName: links.get(entry.id)?.exerciseName ?? entry.custom.name,
+          counted: entry.custom.counted ?? base.counted ?? true,
           restSeconds: entry.custom.restSeconds,
           targets: entry.custom.targets,
         }
@@ -514,7 +564,7 @@ async function saveLog(
   extra: Partial<Pick<StoredWorkoutLog, "status" | "completedAt">> = {},
 ) {
   if (log.revision !== input.revision) throw workoutConflict();
-  const applied = applyInput(log, input);
+  const applied = applyInput(log, input, await linkCustomExercises(log, input));
   const result = await WorkoutLogModel.updateOne(
     { _id: log._id, revision: input.revision },
     {

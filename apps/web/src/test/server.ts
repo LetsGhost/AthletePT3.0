@@ -47,6 +47,7 @@ export const server = setupServer(
   http.get(apiUrl("/exercises/athlete-exercises"), () => HttpResponse.json({ items: [] })),
   http.get(apiUrl("/exercises/submissions"), () => HttpResponse.json({ items: [] })),
   http.get(apiUrl("/me/week"), () => HttpResponse.json(buildWeekView())),
+  http.get(apiUrl("/me/workout-logs/:id/exercise-options"), () => HttpResponse.json({ items: [] })),
   http.get(apiUrl("/me/permissions"), () =>
     HttpResponse.json({ ownPlan: false, ownWeek: false } satisfies AthletePermissions),
   ),
@@ -209,6 +210,7 @@ export function buildWorkoutLog(overrides: Partial<WorkoutLog> = {}): WorkoutLog
       {
         id: "6acd3920c0072ec254663e11",
         custom: false,
+        counted: true,
         planExerciseId: entry.id,
         exerciseId: entry.exerciseId,
         exerciseName: entry.exerciseName,

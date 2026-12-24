@@ -4,6 +4,7 @@ import { writeSourceSchema } from "./api-key";
 import { challengeWorkoutUpdateSchema } from "./challenge";
 import { isoWeekSchema } from "./calendar";
 import { isoDateSchema, objectIdSchema, paginationQuerySchema } from "./common";
+import { exerciseSchema } from "./exercise";
 import { MAX_EXERCISE_SETS, planSetOutputSchema, planTypeSchema, setKindSchema } from "./plan";
 import { newRecordSchema } from "./stats";
 
@@ -62,8 +63,19 @@ export const customWorkoutTargetSchema = z.object({
   rir: nullableNumber(number().int().min(0).max(10)),
 });
 
-/** Name, Pause und Vorgabe einer Übung, die nur für dieses Training hinzugefügt wurde. */
+/**
+ * Übung, die nur für dieses Training hinzugefügt wurde: aus dem Katalog (`exerciseId`) oder frei.
+ * Fehlen `exerciseId` oder `counted`, bleibt der gespeicherte Wert (ältere App-Versionen kennen sie
+ * nicht).
+ */
 export const customWorkoutExerciseSchema = z.object({
+  /**
+   * Übung im Katalog, den Namen setzt dann der Server. Sieht der Athlet sie nicht (mehr), wird sie
+   * als freie Übung mit `name` gespeichert, damit das Training nicht verloren geht.
+   */
+  exerciseId: objectIdSchema.nullish(),
+  /** Zählt für Fortschritt, „Letztes Mal“ und Challenges. Freie Übungen zählen nie. */
+  counted: z.boolean().optional(),
   name: z.string().trim().min(2, "Mindestens 2 Zeichen").max(80, "Höchstens 80 Zeichen"),
   restSeconds: nullableNumber(
     number()
@@ -155,11 +167,16 @@ export const exerciseLogResponseSchema = z.object({
 
 export const workoutExerciseSchema = z.object({
   id: objectIdSchema,
-  /** Vom Athleten nur für dieses Training hinzugefügt, ohne Plan- und Katalogeintrag. */
+  /** Vom Athleten nur für dieses Training hinzugefügt, ohne Planeintrag. */
   custom: z.boolean(),
+  /**
+   * `false`: Der Athlet hat die spontane Übung von Fortschritt, „Letztes Mal“ und Challenges
+   * ausgenommen. Übungen ohne `exerciseId` zählen unabhängig davon nie.
+   */
+  counted: z.boolean(),
   /** Übungseintrag im Plan, nach dem trainiert wurde; `null` bei spontanen Übungen. */
   planExerciseId: objectIdSchema.nullable(),
-  /** Übung im Katalog; `null` bei spontanen Übungen (zählen nicht in die Übungsanalyse). */
+  /** Übung im Katalog; `null` bei frei eingetragenen Übungen (zählen nicht in die Übungsanalyse). */
   exerciseId: objectIdSchema.nullable(),
   exerciseName: z.string(),
   restSeconds: z.number().nullable(),
@@ -173,6 +190,33 @@ export const workoutExerciseSchema = z.object({
   notes: z.string().nullable(),
   sets: z.array(workoutSetSchema),
   previous: previousPerformanceSchema.nullable(),
+});
+
+export const exerciseOptionsQuerySchema = z.object({
+  /** Ohne Suchbegriff kommen Vorschläge: Übungen aus dem Plan und zuletzt trainierte. */
+  search: z.string().trim().max(80).optional(),
+});
+
+/** Übung zur Auswahl beim spontanen Hinzufügen, mit allem zum Wiedererkennen und Vorbefüllen. */
+export const exerciseOptionSchema = exerciseSchema
+  .pick({ id: true, name: true, scope: true, primaryMuscles: true, secondaryMuscles: true })
+  .extend({
+    /** Vorgabe aus dem aktiven Plan (bevorzugt von einem anderen Tag), `null`: nicht im Plan. */
+    plan: z
+      .object({
+        /** Alle Tage des Plans mit dieser Übung. */
+        dayNames: z.array(z.string()),
+        restSeconds: z.number().nullable(),
+        targets: z.array(planSetOutputSchema),
+      })
+      .nullable(),
+    /** Letztes abgeschlossenes Training mit dieser Übung, auch abweichende. */
+    lastDate: z.string().nullable(),
+    previous: previousPerformanceSchema.nullable(),
+  });
+
+export const exerciseOptionsResponseSchema = z.object({
+  items: z.array(exerciseOptionSchema),
 });
 
 export const workoutLogSchema = z.object({
@@ -300,6 +344,8 @@ export type PreviousPerformance = z.infer<typeof previousPerformanceSchema>;
 export type ExerciseLogEntry = z.infer<typeof exerciseLogEntrySchema>;
 export type ExerciseLogResponse = z.infer<typeof exerciseLogResponseSchema>;
 export type WorkoutExercise = z.infer<typeof workoutExerciseSchema>;
+export type ExerciseOption = z.infer<typeof exerciseOptionSchema>;
+export type ExerciseOptionsResponse = z.infer<typeof exerciseOptionsResponseSchema>;
 export type WorkoutLog = z.infer<typeof workoutLogSchema>;
 export type CompleteWorkoutResponse = z.infer<typeof completeWorkoutResponseSchema>;
 export type WorkoutLogSummary = z.infer<typeof workoutLogSummarySchema>;
