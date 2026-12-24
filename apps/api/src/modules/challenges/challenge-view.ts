@@ -108,17 +108,18 @@ function isScored(challenge: StoredChallenge, today: string) {
 type LogForScore = Pick<
   StoredWorkoutLog,
   "_id" | "athleteId" | "date" | "completedAt" | "stats" | "dayId"
-> & { exercises: Pick<StoredWorkoutLog["exercises"][number], "skipped">[] };
+> & { exercises: Pick<StoredWorkoutLog["exercises"][number], "skipped" | "planExerciseId">[] };
 
 function toScoreLog(log: LogForScore): ScoreLog {
-  const total = log.exercises.length;
+  // Spontane Übungen gehören nicht zum Plan und gleichen ausgelassene nicht aus.
+  const planned = log.exercises.filter((e) => e.planExerciseId);
   return {
     id: log._id.toString(),
     athleteId: log.athleteId.toString(),
     date: log.date,
     completedAt: log.completedAt,
     dayId: log.dayId.toString(),
-    doneShare: total ? log.exercises.filter((e) => !e.skipped).length / total : 1,
+    doneShare: planned.length ? planned.filter((e) => !e.skipped).length / planned.length : 1,
     stats: log.stats.map((s) => ({
       exerciseId: s.exerciseId.toString(),
       volumeKg: s.volumeKg,
@@ -189,7 +190,15 @@ export async function loadScoreData(challenge: StoredChallenge, today: string): 
   const [logs, planned] = await Promise.all([
     WorkoutLogModel.find(
       { athleteId: { $in: challenge.participantIds }, status: "completed", date: range },
-      { athleteId: 1, date: 1, completedAt: 1, stats: 1, dayId: 1, "exercises.skipped": 1 },
+      {
+        athleteId: 1,
+        date: 1,
+        completedAt: 1,
+        stats: 1,
+        dayId: 1,
+        "exercises.skipped": 1,
+        "exercises.planExerciseId": 1,
+      },
     ).lean<LogForScore[]>(),
     challenge.metric === "plan_adherence" ? loadPlanned(challenge) : new Map<string, number>(),
   ]);
