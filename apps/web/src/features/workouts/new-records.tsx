@@ -71,10 +71,12 @@ function headlineRecords(records: readonly NewRecord[]) {
 interface NewRecordsProps {
   records: NewRecord[];
   exercises: WorkoutExercise[];
+  /** Rückblick auf ein früheres Training. */
+  past?: boolean;
 }
 
-/** Feiert neue Bestwerte direkt nach dem Training. */
-export function NewRecords({ records, exercises }: NewRecordsProps) {
+/** Feiert neue Bestwerte direkt nach dem Training und später im Verlauf. */
+export function NewRecords({ records, exercises, past = false }: NewRecordsProps) {
   const rows = headlineRecords(records);
   if (rows.length === 0) return null;
 
@@ -91,7 +93,9 @@ export function NewRecords({ records, exercises }: NewRecordsProps) {
           <h2 id="new-records" className="text-lg leading-tight font-semibold">
             {rows.length === 1 ? "1 neue Bestleistung" : `${rows.length} neue Bestleistungen`}
           </h2>
-          <p className="text-muted text-sm">So stark warst du hier noch nie</p>
+          <p className="text-muted text-sm">
+            {past ? "So stark warst du hier davor noch nie" : "So stark warst du hier noch nie"}
+          </p>
         </div>
       </div>
       <ul className="flex flex-col gap-2">

@@ -1,5 +1,7 @@
 import {
   exerciseLogResponseSchema,
+  exerciseOptionsQuerySchema,
+  exerciseOptionsResponseSchema,
   objectIdSchema,
   skipWorkoutRequestSchema,
   startWorkoutRequestSchema,
@@ -17,6 +19,7 @@ import { z } from "zod";
 
 import { createModuleRouter } from "../../lib/router";
 import { writeSource } from "../api-keys/write-source";
+import { listExerciseOptions } from "./exercise-options.service";
 import * as weekService from "./week.service";
 import * as workoutService from "./workout.service";
 
@@ -96,11 +99,31 @@ me.route({
 });
 
 me.route({
+  method: "get",
+  path: "/workout-logs/:id/exercise-options",
+  summary: "Übungen zum spontanen Hinzufügen",
+  description:
+    "Ohne `search` Vorschläge, die noch nicht im Training stehen: Übungen aus dem aktiven Plan, " +
+    "dann die zuletzt trainierten. Mit `search` die besten Treffer aus dem globalen Katalog, dem " +
+    "Plan und den schon trainierten Übungen, mit der Berechtigung `ownPlan` auch aus dem Katalog " +
+    "des Coaches und den privaten Übungen.",
+  auth: ["athlete"],
+  apiKeyScope: "workouts:read",
+  params: logParams,
+  query: exerciseOptionsQuerySchema,
+  response: exerciseOptionsResponseSchema,
+  errors: [404],
+  handler: ({ auth, params, query }) => listExerciseOptions(auth.userId, params.id, query.search),
+});
+
+me.route({
   method: "put",
   path: "/workout-logs/:id",
   summary: "Training zwischenspeichern oder korrigieren",
   description:
-    "Ersetzt Sätze, Bewertung und Notizen. `revision` muss dem zuletzt geladenen Stand " +
+    "Ersetzt Sätze, Bewertung und Notizen. Spontane Übungen (`custom`) kommen aus dem Katalog " +
+    "(`exerciseId`) oder sind frei eingetragen, `counted: false` nimmt sie von Fortschritt und " +
+    "Challenges aus. Nicht sichtbare Katalogübungen werden als freie gespeichert. `revision` muss dem zuletzt geladenen Stand " +
     "entsprechen, sonst 409 `workout_conflict`. Abgeschlossene Trainings lassen sich 7 Tage lang " +
     "korrigieren (danach 409 `workout_locked`), abgesagte gar nicht (409 `workout_skipped`).",
   auth: ["athlete"],
@@ -129,6 +152,23 @@ me.route({
   errors: [404, 409],
   handler: ({ auth, params, body }) =>
     workoutService.completeMyWorkout(auth.userId, params.id, body, writeSource(auth)),
+});
+
+me.route({
+  method: "get",
+  path: "/workout-logs/:id/completion",
+  summary: "Abschluss eines Trainings ansehen",
+  description:
+    "Dieselbe Antwort wie beim Abschließen, auf dem Stand von damals: Bestwerte und " +
+    "Durchschnittsdauer im Vergleich zu den davor abgeschlossenen Trainings. `challenges` ist leer " +
+    "bei Trainings, die vor Einführung dieser Funktion abgeschlossen wurden. Läuft das Training " +
+    "noch oder wurde es abgesagt: 409 `workout_not_completed`.",
+  auth: ["athlete"],
+  apiKeyScope: "workouts:read",
+  params: logParams,
+  response: completeWorkoutResponseSchema,
+  errors: [404, 409],
+  handler: ({ auth, params }) => workoutService.getMyWorkoutCompletion(auth.userId, params.id),
 });
 
 me.route({

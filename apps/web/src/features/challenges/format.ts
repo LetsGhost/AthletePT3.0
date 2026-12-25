@@ -135,18 +135,19 @@ export function measureText(
   return challenge.exerciseName ? `${metricLabel} · ${challenge.exerciseName}` : metricLabel;
 }
 
-/** Zeile im Abschluss-Bildschirm: Zuwachs und neuer Stand. */
-export function workoutUpdateText(update: ChallengeWorkoutUpdate) {
+/** Zeile im Abschluss-Bildschirm: Zuwachs und neuer Stand, im Rückblick der Stand von damals. */
+export function workoutUpdateText(update: ChallengeWorkoutUpdate, past = false) {
   if (update.entryPending) return "Heute noch nicht eingetragen";
   const gained = `+${formatScore(update.metric, update.gained)}`;
+  const now = past ? "danach" : "jetzt";
   if (update.scoring === "team_goal" && update.goalValue) {
     const percent = Math.min(100, Math.round((update.teamScore / update.goalValue) * 100));
     return `${gained} · Team-Ziel ${percent} %`;
   }
   if (update.scoring === "goal" && update.goalValue) {
-    return `${gained} · jetzt ${formatScore(update.metric, update.score)} von ${formatScore(update.metric, update.goalValue)}`;
+    return `${gained} · ${now} ${formatScore(update.metric, update.score)} von ${formatScore(update.metric, update.goalValue)}`;
   }
-  return `${gained} · jetzt ${formatScore(update.metric, update.score)}`;
+  return `${gained} · ${now} ${formatScore(update.metric, update.score)}`;
 }
 
 /** Zwei Werte in derselben Einheit, z. B. für „9 : 7“ im Duell. */

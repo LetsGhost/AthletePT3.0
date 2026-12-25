@@ -23,6 +23,7 @@ import {
   coachPerspective,
   displayName,
   duelStateOf,
+  freezeResult,
   isListed,
   sortForList,
   toSummary,
@@ -258,7 +259,7 @@ export async function giveUpDuel(athleteId: string, id: string) {
   if (duelStateOf(duel, today) !== "active") {
     throw new ConflictError("Das Duell läuft gerade nicht.", "duel_not_active");
   }
-  const updated = await ChallengeModel.findByIdAndUpdate(
+  const ended = await ChallengeModel.findByIdAndUpdate(
     duel._id,
     {
       $set: {
@@ -271,6 +272,7 @@ export async function giveUpDuel(athleteId: string, id: string) {
     },
     { returnDocument: "after" },
   ).lean<StoredChallenge>();
+  const updated = await freezeResult(ended!, today);
   const opponentId = duel.participantIds.map(String).find((p) => p !== athleteId);
   if (opponentId) {
     const users = await usersOf([athleteId, opponentId]);
@@ -292,7 +294,7 @@ export async function giveUpDuel(athleteId: string, id: string) {
       },
     ]);
   }
-  return buildDetail(updated!, await athletePerspective(athleteId));
+  return buildDetail(updated, await athletePerspective(athleteId));
 }
 
 /** Revanche: gleiche Wertung und Laufzeit, neue Einladung an denselben Gegner. */

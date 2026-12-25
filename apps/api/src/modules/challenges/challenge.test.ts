@@ -275,26 +275,61 @@ describe("Challenges (API)", () => {
     };
   }
 
-  async function completeWorkout(bearer: string, dayId: string) {
+  async function completeWorkout(
+    bearer: string,
+    dayId: string,
+    change: (body: UpdateWorkoutRequest) => void = () => {},
+  ) {
     const started = await api()
       .post("/api/v1/me/workout-logs")
       .set("Authorization", bearer)
       .send({ dayId, date: today() });
+    const body: UpdateWorkoutRequest = {
+      revision: started.body.revision,
+      rating: null,
+      notes: null,
+      exercises: (started.body as WorkoutLog).exercises.map((e) => ({
+        id: e.id,
+        sets: [{ weightKg: 100, reps: 5, done: true }],
+      })),
+    };
+    change(body);
     const completed = await api()
       .post(`/api/v1/me/workout-logs/${started.body.id}/complete`)
       .set("Authorization", bearer)
-      .send({
-        revision: started.body.revision,
-        rating: null,
-        notes: null,
-        exercises: (started.body as WorkoutLog).exercises.map((e) => ({
-          id: e.id,
-          sets: [{ weightKg: 100, reps: 5, done: true }],
-        })),
-      } satisfies UpdateWorkoutRequest);
+      .send(body);
     expect(completed.status).toBe(200);
     return completed.body as CompleteWorkoutResponse;
   }
+
+  it("merkt sich die Wirkung eines Trainings für den Rückblick im Verlauf", async () => {
+    const { coach, athlete, athleteId, teammateId, dayId } = await setup();
+    const create = async (overrides: Partial<CreateCoachChallengeRequest> = {}) => {
+      const res = await api()
+        .post("/api/v1/coach/challenges")
+        .set("Authorization", coach.bearer)
+        .send(challenge([athleteId, teammateId], overrides));
+      expect(res.status).toBe(201);
+      return res.body as ChallengeDetail;
+    };
+    const volume = await create();
+    await create({ title: "Klimmzüge", metric: "manual", manualMode: "check" });
+    const completed = await completeWorkout(athlete.bearer, dayId);
+    expect(completed.challenges).toHaveLength(2);
+    const past = async () =>
+      (
+        await api()
+          .get(`/api/v1/me/workout-logs/${completed.id}/completion`)
+          .set("Authorization", athlete.bearer)
+          .expect(200)
+      ).body.challenges;
+
+    // Offene Tagesvorgaben galten nur am Tag selbst.
+    expect(await past()).toEqual(completed.challenges.filter((c) => !c.entryPending));
+    // Gelöschte Challenges ließen sich nicht mehr öffnen.
+    await ChallengeModel.deleteOne({ _id: volume.id });
+    expect(await past()).toEqual([]);
+  });
 
   it("legt eine Challenge an, benachrichtigt und wertet abgeschlossene Trainings", async () => {
     const { coach, athlete, athleteId, teammateId, dayId } = await setup();
@@ -393,6 +428,51 @@ describe("Challenges (API)", () => {
     expect((badges.body as BadgeListResponse).items).toContainEqual(
       expect.objectContaining({ id: "plan", group: "series", tier: "bronze" }),
     );
+  });
+
+  /** Lässt die Planübung aus und macht stattdessen spontan dieselbe Katalogübung. */
+  const onlySpontaneous =
+    (exerciseId: string, counted: boolean) => (body: UpdateWorkoutRequest) => {
+      body.exercises[0]!.skipped = true;
+      body.exercises.push({
+        id: "6acd3920c0072ec254664a01",
+        custom: { name: "Kniebeuge", exerciseId, counted, restSeconds: null, targets: [] },
+        sets: [{ weightKg: 50, reps: 10, done: true }],
+      });
+    };
+
+  const myScore = async (bearer: string) => {
+    const res = await api().get("/api/v1/me/challenges").set("Authorization", bearer).expect(200);
+    return (res.body as ChallengeListResponse).items[0]!.me!.score;
+  };
+
+  it("gleicht in der Planerfüllung ausgelassene Übungen nicht durch spontane aus", async () => {
+    const { coach, athlete, athleteId, exerciseId, dayId } = await setup();
+    await api()
+      .post("/api/v1/coach/challenges")
+      .set("Authorization", coach.bearer)
+      .send(challenge([athleteId], { metric: "plan_adherence", scoring: "goal", goalValue: 50 }))
+      .expect(201);
+
+    await completeWorkout(athlete.bearer, dayId, onlySpontaneous(exerciseId, true));
+
+    expect(await myScore(athlete.bearer)).toBe(0);
+  });
+
+  it.each([
+    [true, 500],
+    [false, 0],
+  ])("zählt spontane Katalogübungen im Volumen nur mit Haken (%s)", async (counted, score) => {
+    const { coach, athlete, athleteId, exerciseId, dayId } = await setup();
+    await api()
+      .post("/api/v1/coach/challenges")
+      .set("Authorization", coach.bearer)
+      .send(challenge([athleteId]))
+      .expect(201);
+
+    await completeWorkout(athlete.bearer, dayId, onlySpontaneous(exerciseId, counted));
+
+    expect(await myScore(athlete.bearer)).toBe(score);
   });
 
   it("lehnt bei der Planerfüllung Team-Ziele und Ziele über 100 % ab", async () => {

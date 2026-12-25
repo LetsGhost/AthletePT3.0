@@ -21,12 +21,13 @@ import { useEffect, useRef, type ReactNode } from "react";
 import { Link } from "react-router";
 
 import { Button } from "@/components/ui/button";
+import { QueryState, SkeletonList } from "@/components/ui/query-state";
 import { WorkoutChallenges } from "@/features/challenges/workout-challenges";
 import { formatPercent } from "@/features/stats/format";
 import { cn } from "@/lib/cn";
 import { formatNumber } from "@/lib/format";
 
-import { useMyWeek } from "./api";
+import { useMyWeek, useWorkoutCompletion } from "./api";
 import { DeviatingBadge } from "./deviating-badge";
 import { dateOfWeekday, formatPerformedSets, formatWeekdayDate } from "./format";
 import { NewRecords } from "./new-records";
@@ -255,15 +256,14 @@ function ExerciseList({ log }: { log: WorkoutLog }) {
   );
 }
 
-interface WorkoutSummaryProps {
+interface SummaryContentProps {
   log: CompleteWorkoutResponse;
-  /** Öffnet das Protokoll zum Ansehen und Korrigieren. */
-  onEdit?: () => void;
+  /** Rückblick auf ein früheres Training statt direkt nach dem Abschließen. */
+  past?: boolean;
 }
 
-/** Abschluss-Bildschirm nach „Training abschließen“. */
-export function WorkoutSummary({ log, onEdit }: WorkoutSummaryProps) {
-  const headingRef = useRef<HTMLHeadingElement>(null);
+/** Bestwerte, Dauer, Volumen, Challenges, Woche und Übungen eines abgeschlossenen Trainings. */
+export function WorkoutSummaryContent({ log, past = false }: SummaryContentProps) {
   const week = useMyWeek();
   const { volume, change, minutes } = summarize(log);
   const duration = durationParts(minutes);
@@ -273,6 +273,57 @@ export function WorkoutSummary({ log, onEdit }: WorkoutSummaryProps) {
     weekData.plannedCount > 0 &&
     log.date >= weekData.startDate &&
     log.date <= weekData.endDate;
+
+  return (
+    <div className="flex flex-col gap-3">
+      <NewRecords records={log.newRecords} exercises={log.exercises} past={past} />
+
+      <dl className="grid grid-cols-2 gap-3">
+        <StatTile icon={Timer} label="Dauer" value={duration.value} unit={duration.unit}>
+          {log.averageDurationMinutes !== null && (
+            <span className="text-muted text-sm">
+              Ø {formatMinutes(log.averageDurationMinutes)}
+            </span>
+          )}
+        </StatTile>
+        <StatTile
+          icon={Activity}
+          label="Volumen"
+          value={volume > 0 ? formatNumber(volume) : "–"}
+          unit={volume > 0 ? "kg" : undefined}
+        >
+          {volume > 0 && change !== null && <VolumeChange change={change} />}
+        </StatTile>
+      </dl>
+
+      <WorkoutChallenges updates={log.challenges} past={past} />
+
+      {showWeek && <WeekProgress week={weekData} log={log} />}
+
+      <ExerciseList log={log} />
+    </div>
+  );
+}
+
+/** Zusammenfassung im Verlauf: dieselben Inhalte wie direkt nach dem Abschließen. */
+export function PastWorkoutSummary({ logId }: { logId: string }) {
+  const completion = useWorkoutCompletion(logId);
+  return (
+    <QueryState query={completion} loading={<SkeletonList rows={3} className="h-28" />}>
+      {(log) => <WorkoutSummaryContent log={log} past />}
+    </QueryState>
+  );
+}
+
+interface WorkoutSummaryProps {
+  log: CompleteWorkoutResponse;
+  /** Öffnet das Protokoll zum Ansehen und Korrigieren. */
+  onEdit?: () => void;
+}
+
+/** Abschluss-Bildschirm nach „Training abschließen“. */
+export function WorkoutSummary({ log, onEdit }: WorkoutSummaryProps) {
+  const headingRef = useRef<HTMLHeadingElement>(null);
 
   // Fokus auf die Überschrift: Screenreader erfahren vom Abschluss, die Seite scrollt nach oben.
   useEffect(() => headingRef.current?.focus(), []);
@@ -298,31 +349,7 @@ export function WorkoutSummary({ log, onEdit }: WorkoutSummaryProps) {
         </div>
       </div>
 
-      <NewRecords records={log.newRecords} exercises={log.exercises} />
-
-      <dl className="grid grid-cols-2 gap-3">
-        <StatTile icon={Timer} label="Dauer" value={duration.value} unit={duration.unit}>
-          {log.averageDurationMinutes !== null && (
-            <span className="text-muted text-sm">
-              Ø {formatMinutes(log.averageDurationMinutes)}
-            </span>
-          )}
-        </StatTile>
-        <StatTile
-          icon={Activity}
-          label="Volumen"
-          value={volume > 0 ? formatNumber(volume) : "–"}
-          unit={volume > 0 ? "kg" : undefined}
-        >
-          {volume > 0 && change !== null && <VolumeChange change={change} />}
-        </StatTile>
-      </dl>
-
-      <WorkoutChallenges updates={log.challenges} />
-
-      {showWeek && <WeekProgress week={weekData} log={log} />}
-
-      <ExerciseList log={log} />
+      <WorkoutSummaryContent log={log} />
 
       <div className="border-border mt-3 flex flex-col gap-2 border-t pt-5">
         <Button asChild size="lg">

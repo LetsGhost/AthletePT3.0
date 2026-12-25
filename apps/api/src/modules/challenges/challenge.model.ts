@@ -10,9 +10,17 @@ import {
 } from "@athletept/shared";
 import { Schema, model, type Types } from "mongoose";
 
+import type { DailyValue, ScoreResult } from "./challenge-score";
+
+/** Endergebnis, wie es gemeldet wurde. */
+export interface StoredChallengeResult extends ScoreResult {
+  /** Tageswerte für den Verlauf, nur bei Duellen gefüllt. */
+  daily: DailyValue[];
+}
+
 /**
- * Challenge mit fester Teilnehmerliste. Der Stand wird bei jedem Abruf aus den Trainings bzw.
- * den Einträgen berechnet, gespeichert ist nur die Definition.
+ * Challenge mit fester Teilnehmerliste. Solange sie läuft, wird der Stand bei jedem Abruf aus den
+ * Trainings bzw. den Einträgen berechnet. Nach dem Ende gilt das festgeschriebene `result`.
  */
 export interface StoredChallenge {
   _id: Types.ObjectId;
@@ -53,8 +61,13 @@ export interface StoredChallenge {
   /** Ergebnis an die Teilnehmer gemeldet (siehe Challenge-Job). */
   resultNotifiedAt: Date | null;
   /**
-   * Planerfüllung: geplante Einheiten je Athlet, beim Ende festgeschrieben, damit ein späterer
-   * Planwechsel das Ergebnis nicht mehr ändert. Bis dahin fehlt das Feld.
+   * Beim Ende festgeschrieben, damit nachgetragene oder korrigierte Trainings und Planwechsel das
+   * gemeldete Ergebnis nicht mehr ändern. Bis dahin fehlt das Feld.
+   */
+  result?: StoredChallengeResult | null;
+  /**
+   * Planerfüllung: geplante Einheiten je Athlet. Nur bei Challenges, die vor Version 3.6 endeten;
+   * seitdem steckt der Wert in `result`.
    */
   plannedSessions?: Record<string, number> | null;
   createdAt: Date;
@@ -74,6 +87,30 @@ export interface StoredDuelInvite {
 
 const nullableString = { type: String, default: null };
 const nullableNumber = { type: Number, default: null };
+
+const resultSchema = new Schema(
+  {
+    standings: [
+      {
+        _id: false,
+        athleteId: { type: String, required: true },
+        score: { type: Number, required: true },
+        rank: { type: Number, required: true },
+        achieved: { type: Boolean, default: null },
+      },
+    ],
+    teamScore: { type: Number, required: true },
+    daily: [
+      {
+        _id: false,
+        athleteId: { type: String, required: true },
+        date: { type: String, required: true },
+        value: { type: Number, required: true },
+      },
+    ],
+  },
+  { _id: false },
+);
 
 const challengeSchema = new Schema(
   {
@@ -114,6 +151,7 @@ const challengeSchema = new Schema(
     templateId: { type: Schema.Types.ObjectId, ref: "SystemTemplate", default: null },
     // Ohne Default: Mongoose würde sonst ein leeres Array anlegen.
     tiers: { type: [Number], default: undefined },
+    result: { type: resultSchema, default: undefined },
     plannedSessions: { type: Map, of: Number, default: undefined },
   },
   { timestamps: true },

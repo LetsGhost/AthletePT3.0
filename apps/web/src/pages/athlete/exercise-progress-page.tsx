@@ -41,7 +41,7 @@ export default function AthleteExerciseProgressPage() {
                 data={data}
                 hideDeviating={hideDeviating}
                 onHideDeviatingChange={setHideDeviating}
-                logHref={(logId) => `/workouts/${logId}`}
+                logHref={(logId) => `/workouts/${logId}?ansicht=protokoll`}
               />
             </>
           )}
