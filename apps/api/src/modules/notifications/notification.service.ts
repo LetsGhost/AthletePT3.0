@@ -6,6 +6,7 @@ import {
 import { type Types } from "mongoose";
 
 import { NotFoundError } from "../../lib/errors";
+import { logger } from "../../lib/logger/logger";
 import { ChallengeModel } from "../challenges/challenge.model";
 import { NotificationModel, type StoredNotification } from "./notification.model";
 
@@ -17,12 +18,23 @@ export interface NewNotification {
   challengeId?: Types.ObjectId | string | null;
 }
 
-/** Legt Benachrichtigungen an. Fehler hier dürfen die auslösende Aktion nicht scheitern lassen. */
+/**
+ * Legt Benachrichtigungen an. Fehler werden nur protokolliert: Die auslösende Aktion (z. B. ein
+ * abgeschlossenes Training) ist schon gespeichert und darf deshalb nicht scheitern.
+ */
 export async function notify(notifications: readonly NewNotification[]) {
   if (notifications.length === 0) return;
-  await NotificationModel.insertMany(
-    notifications.map((n) => ({ ...n, challengeId: n.challengeId ?? null })),
-  );
+  try {
+    await NotificationModel.insertMany(
+      notifications.map((n) => ({ ...n, challengeId: n.challengeId ?? null })),
+    );
+  } catch (error) {
+    logger.error("Benachrichtigungen konnten nicht gespeichert werden", {
+      kinds: [...new Set(notifications.map((n) => n.kind))],
+      count: notifications.length,
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
 }
 
 export async function listMyNotifications(userId: string): Promise<NotificationListResponse> {
