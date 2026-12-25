@@ -252,6 +252,57 @@ describe("Übungsanalyse", () => {
     ]);
   });
 
+  it("zeigt den Abschluss später auf dem Stand von damals", async () => {
+    const { coach, athlete, dayId, pullUp } = await setup();
+    const day = (weightKg: number) => ({ squat: [{}, { weightKg, reps: 5 }], pullUps: [] });
+    const first = await train(athlete.bearer, dayId, addDays(today, -2), day(100));
+    const second = await train(athlete.bearer, dayId, addDays(today, -1), day(105));
+    // Ein späteres, stärkeres Training ändert den Rückblick nicht.
+    await train(athlete.bearer, dayId, today, day(120));
+    const completion = (id: string, bearer = athlete.bearer) =>
+      api().get(`/api/v1/me/workout-logs/${id}/completion`).set("Authorization", bearer);
+
+    const past = await completion(second.id);
+    expect(past.status).toBe(200);
+    expect(second.newRecords).toHaveLength(2);
+    expect(past.body).toEqual(second);
+    expect((await completion(first.id)).body.newRecords).toEqual([]);
+
+    // Korrekturen am Training selbst zählen mit.
+    await api()
+      .put(`/api/v1/me/workout-logs/${second.id}`)
+      .set("Authorization", athlete.bearer)
+      .send({
+        revision: second.revision,
+        rating: null,
+        notes: null,
+        exercises: second.exercises.map((x) => ({
+          id: x.id,
+          sets: x.exerciseId === pullUp.id ? [] : [{}, { weightKg: 90, reps: 5, done: true }],
+        })),
+      })
+      .expect(200);
+    expect((await completion(second.id)).body.newRecords).toEqual([]);
+
+    const other = await createUser({ role: "athlete", coachId: coach.user._id });
+    expect((await completion(second.id, (await login(other.email)).bearer)).status).toBe(404);
+    expect((await completion(second.id, coach.bearer)).status).toBe(403);
+  });
+
+  it("zeigt keinen Abschluss, solange das Training läuft", async () => {
+    const { athlete, dayId } = await setup();
+    const log = await train(athlete.bearer, dayId, today, {
+      squat: [],
+      pullUps: [],
+      finish: false,
+    });
+    const res = await api()
+      .get(`/api/v1/me/workout-logs/${log.id}/completion`)
+      .set("Authorization", athlete.bearer);
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe("workout_not_completed");
+  });
+
   it("übernimmt Korrekturen an abgeschlossenen Trainings sofort", async () => {
     const { athlete, dayId, squat } = await setup();
     const log = await train(athlete.bearer, dayId, today, {

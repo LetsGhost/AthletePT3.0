@@ -160,7 +160,7 @@ describe("Fortschritt (Athlet)", () => {
     expect(rows[0]).toHaveTextContent(
       "Mo., 12. Okt.Bester Satz 80 kg × 9 · 3 Sätze105 kggesch. Max.",
     );
-    expect(rows[0]).toHaveAttribute("href", "/workouts/6acd3920c0072ec254663e02");
+    expect(rows[0]).toHaveAttribute("href", "/workouts/6acd3920c0072ec254663e02?ansicht=protokoll");
   });
 
   it("blendet abweichende Trainings auf Wunsch aus", async () => {

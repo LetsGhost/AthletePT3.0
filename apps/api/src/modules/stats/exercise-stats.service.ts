@@ -43,17 +43,18 @@ import {
  * Bei jeder Änderung an der Berechnung der Kennzahlen (`computeWorkoutStats`, `sessionMetrics`)
  * hochsetzen. Beim Start der API werden dann alle Protokolle neu berechnet.
  */
-export const WORKOUT_STATS_VERSION = 3;
+export const WORKOUT_STATS_VERSION = 4;
 
 /**
  * Kennzahlen je Übung eines Trainings. Ausgelassene Übungen und solche ohne erledigten Arbeitssatz
- * fehlen, ebenso spontane Übungen ohne Katalogeintrag. Kommt eine Übung in einem Training doppelt
- * vor, zählt sie als eine Einheit (abweichend, wenn einer der Einträge abweichend ist).
+ * fehlen, ebenso spontane Übungen, die frei eingetragen sind oder nicht zählen sollen (`counted`).
+ * Kommt eine Übung in einem Training doppelt vor, zählt sie als eine Einheit (abweichend, wenn
+ * einer der Einträge abweichend ist).
  */
 export function computeWorkoutStats(
   exercises: readonly Pick<
     StoredWorkoutExercise,
-    "exerciseId" | "exerciseName" | "skipped" | "deviating" | "notes" | "sets"
+    "exerciseId" | "exerciseName" | "skipped" | "deviating" | "counted" | "notes" | "sets"
   >[],
 ): StoredExerciseStats[] {
   const perExercise = new Map<
@@ -68,7 +69,7 @@ export function computeWorkoutStats(
   >();
   for (const exercise of exercises) {
     const { exerciseId } = exercise;
-    if (exercise.skipped || !exerciseId) continue;
+    if (exercise.skipped || exercise.counted === false || !exerciseId) continue;
     const id = exerciseId.toString();
     const entry = perExercise.get(id) ?? {
       exerciseId,
@@ -126,7 +127,7 @@ export async function backfillWorkoutStats() {
   if (updated > 0) logger.info(`Kennzahlen für ${updated} Trainings neu berechnet`);
 }
 
-type LogForStats = Pick<StoredWorkoutLog, "_id" | "date" | "stats">;
+type LogForStats = Pick<StoredWorkoutLog, "_id" | "date" | "completedAt" | "stats">;
 
 interface ExerciseSessions {
   exerciseId: string;
@@ -157,7 +158,7 @@ async function loadLogs(athleteId: string, exerciseId?: string) {
       status: "completed",
       ...(exerciseId ? { "exercises.exerciseId": new Types.ObjectId(exerciseId) } : {}),
     },
-    { date: 1, stats: 1 },
+    { date: 1, completedAt: 1, stats: 1 },
   )
     .sort({ date: 1, completedAt: 1 })
     .lean<LogForStats[]>();
@@ -305,21 +306,29 @@ export async function getAthleteExerciseStats(
 }
 
 /**
- * Bestwerte, die ein gerade abgeschlossenes Training verbessert hat. Verglichen wird mit allen
- * anderen abgeschlossenen Trainings; beim ersten Mal gibt es noch keinen Bestwert zu schlagen.
+ * Bestwerte, die ein Training beim Abschließen verbessert hat. Verglichen wird mit allen davor
+ * abgeschlossenen Trainings, damit der Rückblick im Verlauf gleich bleibt; beim ersten Mal gibt es noch keinen Bestwert zu schlagen.
  * Übungen mit Gewicht: geschätztes Maximum und höchstes Gewicht, sonst Wiederholungen bzw. Dauer.
  */
 export async function findNewRecords(
   athleteId: string,
-  logId: Types.ObjectId,
+  log: Pick<StoredWorkoutLog, "_id" | "completedAt">,
 ): Promise<NewRecord[]> {
-  const groups = groupSessions(await loadLogs(athleteId));
+  const logId = log._id.toString();
+  const logs = await loadLogs(athleteId);
+  const groups = groupSessions(
+    logs.filter(
+      (l) =>
+        l._id.toString() === logId ||
+        (l.completedAt && log.completedAt && l.completedAt < log.completedAt),
+    ),
+  );
   const records: NewRecord[] = [];
   for (const group of groups.values()) {
-    const current = group.sessions.find((s) => s.logId === logId.toString());
+    const current = group.sessions.find((s) => s.logId === logId);
     // Normale Trainings nur gegen normale: ein leichteres Fremdgerät soll keine Bestwerte blockieren.
     const others = group.sessions.filter(
-      (s) => s.logId !== logId.toString() && (current?.deviating || !s.deviating),
+      (s) => s.logId !== logId && (current?.deviating || !s.deviating),
     );
     if (!current || others.length === 0) continue;
     const metric = primaryMetric(group.sessions);

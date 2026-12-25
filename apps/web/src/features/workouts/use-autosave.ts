@@ -56,6 +56,8 @@ export function useWorkoutAutosave(log: WorkoutLog, draft: WorkoutDraft, enabled
         revision.current = saved.revision;
         lastSaved.current = json;
         queryClient.setQueryData(workoutKeys.mine(log.id), saved);
+        // Korrekturen ändern auch Volumen und Bestwerte in der Zusammenfassung.
+        void queryClient.invalidateQueries({ queryKey: workoutKeys.completion(log.id) });
         if (JSON.stringify(latest.current) === json) {
           draftStorage.remove(log.id);
           setState("saved");

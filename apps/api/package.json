@@ -36,10 +36,15 @@
     "@types/node": "^26.6.5",
     "@types/supertest": "^6.0.3",
     "@types/swagger-ui-express": "^4.1.8",
-    "mongodb-memory-server": "^10.4.3",
+    "mongodb-memory-server": "^12.1.0",
     "supertest": "^7.3.1",
     "tsup": "^8.5.1",
     "tsx": "^4.23.15",
     "vitest": "^5.0.4"
+  },
+  "config": {
+    "mongodbMemoryServer": {
+      "version": "7.0.24"
+    }
   }
 }

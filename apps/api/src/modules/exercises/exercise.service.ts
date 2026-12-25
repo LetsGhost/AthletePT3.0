@@ -57,7 +57,7 @@ function ownerOf(auth: AuthContext, catalog: Catalog): Owner {
   return GLOBAL;
 }
 
-function visibleFilter(catalog: Catalog) {
+export function visibleFilter(catalog: Catalog) {
   return {
     $or: [
       GLOBAL,
@@ -107,15 +107,22 @@ export async function listExercises(
   };
   if (query.equipment) match.equipment = query.equipment;
   if (query.category) match.category = query.category;
+  const { items, total } = await searchExercises(match, query);
+  return { items: items.map(toExerciseDto), total };
+}
 
+/** Durchsucht Name und Synonyme innerhalb von `filter`, ohne Suchbegriff alphabetisch. */
+export async function searchExercises(
+  filter: Record<string, unknown>,
+  { search, page, pageSize }: { search?: string | undefined; page: number; pageSize: number },
+) {
   // Relevanz: Name beginnt mit dem Suchbegriff, dann ein Wort im Namen, dann der Rest (Synonyme).
-  const key = exerciseSearchKey(query.search ?? "");
+  const key = exerciseSearchKey(search ?? "");
   const pipeline: PipelineStage[] = [];
   if (key) {
     const contains = new RegExp(escapeRegex(key));
-    conditions.push({ $or: [{ searchKey: contains }, { aliasKeys: contains }] });
     pipeline.push(
-      { $match: match },
+      { $match: { $and: [filter, { $or: [{ searchKey: contains }, { aliasKeys: contains }] }] } },
       {
         $addFields: {
           rank: {
@@ -136,11 +143,11 @@ export async function listExercises(
       { $sort: { rank: 1, searchKey: 1 } },
     );
   } else {
-    pipeline.push({ $match: match }, { $sort: { searchKey: 1 } });
+    pipeline.push({ $match: filter }, { $sort: { searchKey: 1 } });
   }
   pipeline.push({
     $facet: {
-      items: [{ $skip: (query.page - 1) * query.pageSize }, { $limit: query.pageSize }],
+      items: [{ $skip: (page - 1) * pageSize }, { $limit: pageSize }],
       total: [{ $count: "count" }],
     },
   });
@@ -149,10 +156,7 @@ export async function listExercises(
     items: ExerciseDocument[];
     total: { count: number }[];
   }>(pipeline);
-  return {
-    items: (result?.items ?? []).map(toExerciseDto),
-    total: result?.total[0]?.count ?? 0,
-  };
+  return { items: result?.items ?? [], total: result?.total[0]?.count ?? 0 };
 }
 
 export async function getExercise(auth: AuthContext, id: string) {

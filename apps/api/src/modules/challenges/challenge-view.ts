@@ -26,6 +26,7 @@ import {
 } from "./challenge-score";
 import {
   ChallengeEntryModel,
+  ChallengeModel,
   type StoredChallenge,
   type StoredChallengeEntry,
 } from "./challenge.model";
@@ -108,17 +109,18 @@ function isScored(challenge: StoredChallenge, today: string) {
 type LogForScore = Pick<
   StoredWorkoutLog,
   "_id" | "athleteId" | "date" | "completedAt" | "stats" | "dayId"
-> & { exercises: Pick<StoredWorkoutLog["exercises"][number], "skipped">[] };
+> & { exercises: Pick<StoredWorkoutLog["exercises"][number], "skipped" | "planExerciseId">[] };
 
 function toScoreLog(log: LogForScore): ScoreLog {
-  const total = log.exercises.length;
+  // Spontane Übungen gehören nicht zum Plan und gleichen ausgelassene nicht aus.
+  const planned = log.exercises.filter((e) => e.planExerciseId);
   return {
     id: log._id.toString(),
     athleteId: log.athleteId.toString(),
     date: log.date,
     completedAt: log.completedAt,
     dayId: log.dayId.toString(),
-    doneShare: total ? log.exercises.filter((e) => !e.skipped).length / total : 1,
+    doneShare: planned.length ? planned.filter((e) => !e.skipped).length / planned.length : 1,
     stats: log.stats.map((s) => ({
       exerciseId: s.exerciseId.toString(),
       volumeKg: s.volumeKg,
@@ -145,8 +147,7 @@ export interface ScoreData {
 }
 
 /**
- * Geplante Einheiten je Teilnehmer im ganzen Zeitraum der Challenge. Nach dem Ende gilt der
- * festgeschriebene Stand (siehe Challenge-Job).
+ * Geplante Einheiten je Teilnehmer im ganzen Zeitraum der Challenge.
  * shortcut: solange sie läuft, zählt der heute aktive Plan, ein Planwechsel ändert also auch den
  * Stand vergangener Tage; bei Bedarf über die Planversionen (`planRevision`) je Woche rechnen.
  */
@@ -172,6 +173,9 @@ async function loadPlanned(challenge: StoredChallenge) {
 export async function loadScoreData(challenge: StoredChallenge, today: string): Promise<ScoreData> {
   const lastDate = lastCountingDate(challenge, today);
   if (
+    // Beim festgeschriebenen Ergebnis zählen die Trainings nicht mehr, nur freie Einträge werden
+    // noch angezeigt.
+    (challenge.result && challenge.metric !== "manual") ||
     lastDate < challenge.startDate ||
     challenge.participantIds.length === 0 ||
     !isScored(challenge, today)
@@ -189,7 +193,15 @@ export async function loadScoreData(challenge: StoredChallenge, today: string): 
   const [logs, planned] = await Promise.all([
     WorkoutLogModel.find(
       { athleteId: { $in: challenge.participantIds }, status: "completed", date: range },
-      { athleteId: 1, date: 1, completedAt: 1, stats: 1, dayId: 1, "exercises.skipped": 1 },
+      {
+        athleteId: 1,
+        date: 1,
+        completedAt: 1,
+        stats: 1,
+        dayId: 1,
+        "exercises.skipped": 1,
+        "exercises.planExerciseId": 1,
+      },
     ).lean<LogForScore[]>(),
     challenge.metric === "plan_adherence" ? loadPlanned(challenge) : new Map<string, number>(),
   ]);
@@ -211,10 +223,11 @@ function definitionOf(challenge: StoredChallenge, today: string): ScoreDefinitio
 }
 
 /**
- * Stand aller Teilnehmer. Wer im Duell aufgegeben hat, landet hinter dem Gegner, egal mit
+ * Stand aller Teilnehmer, nach dem Ende das festgeschriebene Ergebnis. Wer im Duell aufgegeben hat, landet hinter dem Gegner, egal mit
  * welchem Wert.
  */
 export function score(challenge: StoredChallenge, today: string, data: ScoreData): ScoreResult {
+  if (challenge.result) return challenge.result;
   const result = computeStandings(
     definitionOf(challenge, today),
     challenge.participantIds.map((id) => id.toString()),
@@ -229,6 +242,31 @@ export function score(challenge: StoredChallenge, today: string, data: ScoreData
     ...result.standings.filter((s) => s.athleteId === quitter),
   ].map((s, index) => ({ ...s, rank: index + 1, achieved: s.athleteId !== quitter }));
   return { ...result, standings };
+}
+
+/** Tageswerte für den Verlauf im Duell. */
+function dailyValues(challenge: StoredChallenge, today: string, data: ScoreData) {
+  if (challenge.kind !== "duel") return [];
+  return challenge.result?.daily ?? computeDailyValues(definitionOf(challenge, today), data.logs);
+}
+
+/**
+ * Schreibt das Endergebnis einer beendeten Challenge fest und liefert sie mit Ergebnis zurück.
+ * Ein schon vorhandenes Ergebnis bleibt.
+ */
+export async function freezeResult(challenge: StoredChallenge, today: string) {
+  if (challenge.result) return challenge;
+  const data = await loadScoreData(challenge, today);
+  const result = { ...score(challenge, today, data), daily: dailyValues(challenge, today, data) };
+  const updated = await ChallengeModel.findOneAndUpdate(
+    { _id: challenge._id, result: null },
+    { $set: { result } },
+    { returnDocument: "after" },
+  ).lean<StoredChallenge>();
+  // Parallel festgeschrieben: Es gilt das Ergebnis, das zuerst da war.
+  return (
+    updated ?? (await ChallengeModel.findById(challenge._id).lean<StoredChallenge>()) ?? challenge
+  );
 }
 
 interface UserInfo {
@@ -386,10 +424,7 @@ export async function buildDetail(
       challenge.participantIds.some((p) => p.toString() === perspective.athleteId),
     standings: challenge.kind === "system" ? visibleStandings(standings) : standings,
     entries,
-    daily:
-      challenge.kind === "duel"
-        ? computeDailyValues(definitionOf(challenge, today), data.logs)
-        : [],
+    daily: dailyValues(challenge, today, data),
   };
 }
 

@@ -21,6 +21,20 @@ const dayMonth = new Intl.DateTimeFormat("de-DE", {
   month: "long",
 });
 
+const numericDate = new Intl.DateTimeFormat("de-DE", { day: "2-digit", month: "2-digit" });
+const numericDateWithYear = new Intl.DateTimeFormat("de-DE", {
+  day: "2-digit",
+  month: "2-digit",
+  year: "numeric",
+});
+
+/** „13.10.“, in anderen Jahren „13.10.2025“. */
+export function formatShortDate(date: string, today = new Date()) {
+  const parsed = parseIsoDate(date);
+  const sameYear = parsed.getFullYear() === today.getFullYear();
+  return (sameYear ? numericDate : numericDateWithYear).format(parsed);
+}
+
 /** „Di., 13. Okt.“ */
 export function formatWeekdayDate(date: string) {
   return weekdayDate.format(parseIsoDate(date));

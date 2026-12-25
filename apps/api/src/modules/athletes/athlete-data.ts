@@ -25,6 +25,17 @@ export async function deleteAllAthleteData(athleteId: Types.ObjectId, session: C
     { $pull: { participantIds: athleteId } },
     { session },
   );
+  // Auch aus festgeschriebenen Ergebnissen. Plätze und Sieger der anderen bleiben, wie gemeldet.
+  await ChallengeModel.updateMany(
+    { "result.standings.athleteId": athleteId.toString() },
+    {
+      $pull: {
+        "result.standings": { athleteId: athleteId.toString() },
+        "result.daily": { athleteId: athleteId.toString() },
+      },
+    },
+    { session },
+  );
   // Offene Einladungen an ihn verfallen, eigene Herausforderungen bleiben ohne Absender.
   await ChallengeModel.updateMany(
     { "invite.athleteId": athleteId },

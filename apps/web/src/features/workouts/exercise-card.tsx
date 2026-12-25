@@ -20,6 +20,7 @@ import {
 import { DeviatingBadge } from "./deviating-badge";
 import { formatPerformedSets, formatWeekdayDate } from "./format";
 import { RepsWheelField } from "./reps-wheel";
+import { UncountedBadge } from "./uncounted-badge";
 
 const rowGrid = "grid grid-cols-[2rem_minmax(0,1fr)_4.25rem_3.75rem_2.75rem] items-center gap-2";
 
@@ -230,6 +231,7 @@ export function ExerciseCard({
   const nameId = `${id}-name`;
   const bodyId = `${id}-body`;
   const deviatingId = `${id}-deviating`;
+  const countedId = `${id}-counted`;
   const [noteOpen, setNoteOpen] = useState(draft.notes !== "" || draft.deviating);
   const timed = exercise.targets.some((t) => t.durationSeconds !== null);
   const complete = isExerciseComplete(draft);
@@ -272,6 +274,7 @@ export function ExerciseCard({
                 {exercise.exerciseName}
               </span>
               {draft.deviating && !draft.skipped && <DeviatingBadge />}
+              {exercise.exerciseId && !exercise.counted && <UncountedBadge />}
             </span>
             {chips.length > 0 && (
               <span className="mt-1.5 flex flex-wrap gap-1.5">
@@ -338,7 +341,8 @@ export function ExerciseCard({
           )}
 
           {draft.sets.length > 0 && (
-            <div>
+            // Nicht markierbar: Langes Drücken knapp neben dem Wdh.-Feld soll keinen Text auswählen.
+            <div className="select-none">
               <div aria-hidden="true" className={cn(rowGrid, "text-muted px-2 pb-1 text-xs")}>
                 <span className="text-center">Satz</span>
                 <span>Vorgabe</span>
@@ -365,6 +369,21 @@ export function ExerciseCard({
                   />
                 ))}
               </ol>
+            </div>
+          )}
+
+          {draft.custom && exercise.exerciseId && (
+            <div className="flex items-center gap-3">
+              <Switch
+                checked={exercise.counted}
+                labelledBy={countedId}
+                onChange={(counted) =>
+                  onChange({ ...draft, custom: { ...draft.custom!, counted } })
+                }
+              />
+              <span id={countedId} className="text-muted text-sm font-medium">
+                Für Fortschritt und Challenges zählen
+              </span>
             </div>
           )}
 
