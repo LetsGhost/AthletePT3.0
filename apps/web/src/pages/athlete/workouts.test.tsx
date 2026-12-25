@@ -1,4 +1,5 @@
 import type {
+  ExerciseOption,
   MyPlanResponse,
   SkipWorkoutRequest,
   StartWorkoutRequest,
@@ -6,7 +7,8 @@ import type {
   WeekView,
   WorkoutLog,
 } from "@athletept/shared";
-import { screen, waitFor, within } from "@testing-library/react";
+import { onlineManager } from "@tanstack/react-query";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
@@ -87,6 +89,37 @@ function mockWorkout(initial: WorkoutLog) {
     }),
   );
   return saves;
+}
+
+function buildOption(overrides: Partial<ExerciseOption> = {}): ExerciseOption {
+  return {
+    id: "6acd3920c0072ec254663c02",
+    name: "Rudern Kabelzug",
+    scope: "global",
+    primaryMuscles: ["lats"],
+    secondaryMuscles: [],
+    plan: null,
+    lastDate: null,
+    previous: null,
+    ...overrides,
+  };
+}
+
+/** Vorschläge ohne Suchbegriff, sonst Treffer im Namen aus `all`. */
+function mockOptions(suggestions: ExerciseOption[], all: ExerciseOption[] = suggestions) {
+  server.use(
+    http.get(apiUrl("/me/workout-logs/:id/exercise-options"), ({ request }) => {
+      const search = new URL(request.url).searchParams.get("search")?.toLowerCase();
+      return HttpResponse.json({
+        items: search ? all.filter((x) => x.name.toLowerCase().includes(search)) : suggestions,
+      });
+    }),
+  );
+}
+
+async function openAddDialog(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(await screen.findByRole("button", { name: /Übung hinzufügen/ }));
+  return screen.findByRole("dialog", { name: "Übung hinzufügen" });
 }
 
 describe("Wochenübersicht (Athlet)", () => {
@@ -404,12 +437,16 @@ describe("Training durchführen", () => {
     const user = userEvent.setup();
     renderApp("/workouts/6acd3920c0072ec254663e01");
 
-    await user.click(await screen.findByRole("button", { name: /Übung hinzufügen/ }));
-    const dialog = await screen.findByRole("dialog", { name: "Übung hinzufügen" });
+    const dialog = await openAddDialog(user);
+    await user.type(within(dialog).getByRole("searchbox", { name: "Übung" }), "Butterfly");
+    expect(await within(dialog).findByText("Keine passende Übung gefunden.")).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: /„Butterfly“ frei eintragen/ }));
+    expect(within(dialog).queryByRole("switch")).not.toBeInTheDocument();
+    const name = within(dialog).getByRole("textbox", { name: "Name" });
+    await user.clear(name);
     await user.click(within(dialog).getByRole("button", { name: "Übung hinzufügen" }));
     expect(within(dialog).getByText("Mindestens 2 Zeichen")).toBeInTheDocument();
-
-    await user.type(within(dialog).getByRole("textbox", { name: "Name" }), "Butterfly");
+    await user.type(name, "Butterfly");
     await user.click(within(dialog).getByRole("button", { name: "Ein Satz weniger" }));
     await user.type(within(dialog).getByRole("textbox", { name: "Wdh. (optional)" }), "12");
     await user.type(within(dialog).getByRole("textbox", { name: "Gewicht (optional)" }), "30");
@@ -428,7 +465,8 @@ describe("Training durchführen", () => {
     await waitFor(() => expect(saves).toHaveLength(1), { timeout: 4000 });
     const added = saves[0]!.exercises[1]!;
     expect(added.id).toMatch(/^[0-9a-f]{24}$/);
-    expect(added.custom).toMatchObject({ name: "Butterfly", restSeconds: 60 });
+    expect(added.custom).toMatchObject({ exerciseId: null, name: "Butterfly", restSeconds: 60 });
+    expect(within(card).queryByRole("switch")).not.toBeInTheDocument();
     expect(added.custom!.targets).toHaveLength(2);
     expect(added.sets).toEqual([
       { weightKg: 30, reps: 12, durationSeconds: null, done: false },
@@ -439,6 +477,141 @@ describe("Training durchführen", () => {
     expect(screen.queryByRole("region", { name: "Butterfly" })).not.toBeInTheDocument();
     await waitFor(() => expect(saves).toHaveLength(2), { timeout: 4000 });
     expect(saves[1]!.exercises).toHaveLength(1);
+    // Zwei Speichervorgänge mit je 1,5 s Verzögerung, dafür sind die üblichen 5 s knapp.
+  }, 15_000);
+
+  it("fügt eine Übung von einem anderen Plantag mit den Werten vom letzten Mal hinzu", async () => {
+    signInAsAthlete();
+    const saves = mockWorkout(buildWorkoutLog());
+    const performed = { reps: 10, durationSeconds: null, done: true };
+    mockOptions([
+      buildOption({
+        plan: { dayNames: ["Pull"], restSeconds: 75, targets: [] },
+        lastDate: "2020-12-15",
+        previous: {
+          date: "2020-12-15",
+          sets: [
+            { ...performed, kind: "warmup", weightKg: 20 },
+            { ...performed, kind: "working", weightKg: 42.5 },
+            { ...performed, kind: "working", weightKg: 42.5, reps: 8 },
+          ],
+        },
+      }),
+      buildOption({ id: "6acd3920c0072ec254663c03", name: "Butterfly", lastDate: "2020-12-03" }),
+    ]);
+    const user = userEvent.setup();
+    renderApp("/workouts/6acd3920c0072ec254663e01");
+
+    const dialog = await openAddDialog(user);
+    const planned = await within(dialog).findByRole("region", { name: "Aus deinem Plan" });
+    expect(
+      within(within(dialog).getByRole("region", { name: "Zuletzt trainiert" })).getByRole(
+        "button",
+        { name: /Butterfly/ },
+      ),
+    ).toBeInTheDocument();
+    const row = within(planned).getByRole("button", { name: /Rudern Kabelzug/ });
+    expect(row).toHaveTextContent("Im Plan: Pull · Zuletzt am 15.12.2020");
+    await user.click(row);
+
+    expect(within(dialog).getByText("Werte vom letzten Mal (15.12.2020)")).toBeInTheDocument();
+    expect(within(dialog).getByRole("textbox", { name: "Wdh. (optional)" })).toHaveValue("10");
+    expect(within(dialog).getByRole("textbox", { name: "Gewicht (optional)" })).toHaveValue("42,5");
+    expect(within(dialog).getByRole("radio", { name: "75 s" })).toBeChecked();
+    expect(
+      within(dialog).getByRole("switch", { name: "Für Fortschritt und Challenges zählen" }),
+    ).toBeChecked();
+    await user.click(within(dialog).getByRole("button", { name: "Übung hinzufügen" }));
+
+    await waitFor(() => expect(saves).toHaveLength(1), { timeout: 4000 });
+    expect(saves[0]!.exercises[1]!.custom).toMatchObject({
+      exerciseId: "6acd3920c0072ec254663c02",
+      counted: true,
+      name: "Rudern Kabelzug",
+      restSeconds: 75,
+    });
+    expect(saves[0]!.exercises[1]!.sets).toHaveLength(2);
+
+    // Auf der Karte lässt sie sich wieder ausnehmen.
+    const card = screen.getByRole("region", { name: "Rudern Kabelzug" });
+    expect(within(card).queryByText("Zählt nicht")).not.toBeInTheDocument();
+    await user.click(
+      within(card).getByRole("switch", { name: "Für Fortschritt und Challenges zählen" }),
+    );
+    expect(within(card).getByText("Zählt nicht")).toBeInTheDocument();
+    await waitFor(() => expect(saves).toHaveLength(2), { timeout: 4000 });
+    expect(saves[1]!.exercises[1]!.custom!.counted).toBe(false);
+    // Zwei Speichervorgänge mit je 1,5 s Verzögerung, dafür sind die üblichen 5 s knapp.
+  }, 15_000);
+
+  it("sperrt Übungen, die schon im Training stehen, und füllt sonst die Planvorgabe vor", async () => {
+    signInAsAthlete();
+    const log = buildWorkoutLog();
+    mockWorkout(log);
+    const target = { repsMin: null, repsMax: null, weightKg: null, rir: null };
+    mockOptions(
+      [],
+      [
+        buildOption({ id: log.exercises[0]!.exerciseId!, name: "Bankdrücken" }),
+        buildOption({
+          name: "Plank auf der Bank",
+          plan: {
+            dayNames: ["Core"],
+            restSeconds: null,
+            targets: [1, 2].map(() => ({ ...target, kind: "working", durationSeconds: 45 })),
+          },
+        }),
+      ],
+    );
+    const user = userEvent.setup();
+    renderApp("/workouts/6acd3920c0072ec254663e01");
+
+    const dialog = await openAddDialog(user);
+    await user.type(within(dialog).getByRole("searchbox", { name: "Übung" }), "bank");
+    const used = await within(dialog).findByRole("button", { name: /Bankdrücken/ });
+    expect(used).toBeDisabled();
+    expect(used).toHaveTextContent("Schon im Training");
+    await user.click(within(dialog).getByRole("button", { name: /Plank/ }));
+
+    expect(within(dialog).getByText("Vorgabe aus deinem Plan (Core)")).toBeInTheDocument();
+    expect(within(dialog).getByRole("radio", { name: "Zeit" })).toBeChecked();
+    // Bei Zeit ist die Dauer Pflicht.
+    const duration = within(dialog).getByRole("textbox", { name: "Dauer" });
+    await user.clear(duration);
+    await user.click(within(dialog).getByRole("button", { name: "Übung hinzufügen" }));
+    expect(within(dialog).getByText("Ganze Zahl von 1 bis 3600")).toBeInTheDocument();
+    await user.type(duration, "60");
+    await user.click(within(dialog).getByRole("button", { name: "Übung hinzufügen" }));
+
+    const card = screen.getByRole("region", { name: "Plank auf der Bank" });
+    expect(within(card).getByText("2 × 1 min")).toBeInTheDocument();
+    expect(
+      within(card).getByRole("textbox", { name: "Plank auf der Bank, Satz 1: Dauer in Sekunden" }),
+    ).toHaveValue("60");
+  });
+
+  it("durchsucht ohne Netz die schon geladenen Vorschläge", async () => {
+    signInAsAthlete();
+    mockWorkout(buildWorkoutLog());
+    mockOptions([
+      buildOption(),
+      buildOption({ id: "6acd3920c0072ec254663c03", name: "Butterfly" }),
+    ]);
+    const user = userEvent.setup();
+    renderApp("/workouts/6acd3920c0072ec254663e01");
+    const dialog = await openAddDialog(user);
+    await within(dialog).findByRole("button", { name: /Butterfly/ });
+
+    act(() => onlineManager.setOnline(false));
+    try {
+      await user.type(within(dialog).getByRole("searchbox", { name: "Übung" }), "rudern");
+      expect(await within(dialog).findByText(/Kein Netz/)).toBeInTheDocument();
+      expect(within(dialog).getByRole("button", { name: /Rudern Kabelzug/ })).toBeEnabled();
+      expect(within(dialog).queryByRole("button", { name: /Butterfly/ })).not.toBeInTheDocument();
+      expect(within(dialog).getByRole("button", { name: /frei eintragen/ })).toBeEnabled();
+    } finally {
+      act(() => onlineManager.setOnline(true));
+    }
   });
 
   it("markiert ungültige Eingaben und speichert sie nicht", async () => {

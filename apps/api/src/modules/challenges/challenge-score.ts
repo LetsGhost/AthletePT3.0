@@ -32,7 +32,7 @@ export interface ScoreLog {
   completedAt: Date | null;
   /** Plantag, für die Planerfüllung. */
   dayId: string;
-  /** Anteil der nicht übersprungenen Übungen, 0 bis 1 (ohne Übungen 1). */
+  /** Anteil der nicht übersprungenen Übungen aus dem Plan, 0 bis 1 (ohne Übungen 1). */
   doneShare: number;
   stats: {
     exerciseId: string;

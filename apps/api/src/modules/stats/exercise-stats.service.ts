@@ -43,17 +43,18 @@ import {
  * Bei jeder Änderung an der Berechnung der Kennzahlen (`computeWorkoutStats`, `sessionMetrics`)
  * hochsetzen. Beim Start der API werden dann alle Protokolle neu berechnet.
  */
-export const WORKOUT_STATS_VERSION = 3;
+export const WORKOUT_STATS_VERSION = 4;
 
 /**
  * Kennzahlen je Übung eines Trainings. Ausgelassene Übungen und solche ohne erledigten Arbeitssatz
- * fehlen, ebenso spontane Übungen ohne Katalogeintrag. Kommt eine Übung in einem Training doppelt
- * vor, zählt sie als eine Einheit (abweichend, wenn einer der Einträge abweichend ist).
+ * fehlen, ebenso spontane Übungen, die frei eingetragen sind oder nicht zählen sollen (`counted`).
+ * Kommt eine Übung in einem Training doppelt vor, zählt sie als eine Einheit (abweichend, wenn
+ * einer der Einträge abweichend ist).
  */
 export function computeWorkoutStats(
   exercises: readonly Pick<
     StoredWorkoutExercise,
-    "exerciseId" | "exerciseName" | "skipped" | "deviating" | "notes" | "sets"
+    "exerciseId" | "exerciseName" | "skipped" | "deviating" | "counted" | "notes" | "sets"
   >[],
 ): StoredExerciseStats[] {
   const perExercise = new Map<
@@ -68,7 +69,7 @@ export function computeWorkoutStats(
   >();
   for (const exercise of exercises) {
     const { exerciseId } = exercise;
-    if (exercise.skipped || !exerciseId) continue;
+    if (exercise.skipped || exercise.counted === false || !exerciseId) continue;
     const id = exerciseId.toString();
     const entry = perExercise.get(id) ?? {
       exerciseId,

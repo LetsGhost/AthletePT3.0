@@ -26,8 +26,9 @@ export interface StoredWorkoutSet {
 
 export interface StoredWorkoutExercise {
   _id: Types.ObjectId;
-  /** Beide `null` bei Übungen, die der Athlet nur für dieses Training hinzugefügt hat. */
+  /** `null` bei Übungen, die der Athlet nur für dieses Training hinzugefügt hat. */
   planExerciseId: Types.ObjectId | null;
+  /** `null` bei frei eingetragenen Übungen. */
   exerciseId: Types.ObjectId | null;
   exerciseName: string;
   restSeconds: number | null;
@@ -36,6 +37,8 @@ export interface StoredWorkoutExercise {
   skipped: boolean;
   /** An anderem Gerät/Gym trainiert. Fehlt bei älteren Protokollen (= `false`). */
   deviating?: boolean;
+  /** `false`: von Statistik und Challenges ausgenommen. Fehlt bei älteren Protokollen (= `true`). */
+  counted?: boolean;
   notes: string | null;
   sets: StoredWorkoutSet[];
 }
@@ -118,6 +121,7 @@ const exerciseSchema = new Schema({
   targets: { type: [targetSchema], default: [] },
   skipped: { type: Boolean, default: false },
   deviating: { type: Boolean, default: false },
+  counted: { type: Boolean, default: true },
   notes: nullableString,
   sets: { type: [setSchema], default: [] },
 });

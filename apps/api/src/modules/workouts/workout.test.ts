@@ -5,7 +5,9 @@ import {
   todayIsoDate,
   type CreateExerciseRequest,
   type CreatePlanRequest,
+  type CustomWorkoutExercise,
   type Exercise,
+  type ExerciseOptionsResponse,
   type Plan,
   type UpdateWorkoutRequest,
   type WeekView,
@@ -153,6 +155,37 @@ async function myWeek(bearer: string, week?: string) {
 const allDone = (body: UpdateWorkoutRequest) => {
   for (const exercise of body.exercises) for (const set of exercise.sets) set.done = true;
 };
+
+const CUSTOM_ID = "6acd3920c0072ec254664a01";
+
+/** Hängt eine spontane Übung mit einem erledigten Satz an. */
+const addCustom =
+  (
+    custom: Partial<CustomWorkoutExercise>,
+    set: UpdateWorkoutRequest["exercises"][number]["sets"][number] = { weightKg: 20, reps: 10 },
+  ) =>
+  (body: UpdateWorkoutRequest) => {
+    body.exercises.push({
+      id: CUSTOM_ID,
+      custom: { name: "Irgendwas", restSeconds: 90, targets: [], ...custom },
+      sets: [{ ...set, done: true }],
+    });
+  };
+
+async function options(bearer: string, log: WorkoutLog, search?: string) {
+  const res = await api()
+    .get(`/api/v1/me/workout-logs/${log.id}/exercise-options`)
+    .query(search === undefined ? {} : { search })
+    .set("Authorization", bearer);
+  expect(res.status).toBe(200);
+  return (res.body as ExerciseOptionsResponse).items;
+}
+
+async function statNames(bearer: string) {
+  const res = await api().get("/api/v1/me/exercise-stats").set("Authorization", bearer);
+  expect(res.status).toBe(200);
+  return (res.body.items as { exerciseName: string }[]).map((x) => x.exerciseName).sort();
+}
 
 describe("Training starten", () => {
   it("legt ein laufendes Protokoll an, vorbefüllt mit den Vorgaben des Plans", async () => {
@@ -362,6 +395,180 @@ describe("Zwischenspeichern und Abschließen", () => {
     expect((removed.body as WorkoutLog).exercises.map((x) => x.exerciseName)).toEqual([
       "Kniebeuge",
     ]);
+  });
+
+  it("verknüpft spontane Übungen mit dem Katalog und wertet sie aus", async () => {
+    const { athlete, legDay, armDay, curl } = await setup();
+    const log = await started(athlete.bearer, { dayId: legDay.id });
+
+    const done = await complete(
+      athlete.bearer,
+      log,
+      asUpdate(log, addCustom({ exerciseId: curl.id })),
+    );
+
+    expect(done.status).toBe(200);
+    // Den Namen setzt der Server.
+    expect((done.body as WorkoutLog).exercises[1]).toMatchObject({
+      custom: true,
+      counted: true,
+      planExerciseId: null,
+      exerciseId: curl.id,
+      exerciseName: "Bizepscurls",
+    });
+    expect(await statNames(athlete.bearer)).toEqual(["Bizepscurls"]);
+
+    // Am eigentlichen Tag erscheint sie als „Letztes Mal“, und ein besserer Wert ist ein Bestwert.
+    const next = await started(athlete.bearer, { dayId: armDay.id });
+    expect(next.exercises[0]!.previous?.sets).toEqual([
+      { kind: "working", weightKg: 20, reps: 10, durationSeconds: null, done: true },
+    ]);
+    const better = await complete(
+      athlete.bearer,
+      next,
+      asUpdate(next, (body) => {
+        body.exercises[0]!.sets = [{ weightKg: 25, reps: 10, done: true }];
+      }),
+    );
+    expect(better.body.newRecords).toContainEqual(
+      expect.objectContaining({ exerciseId: curl.id, kind: "topWeightKg", value: 25 }),
+    );
+  });
+
+  it("nimmt spontane Übungen ohne Haken überall aus, auch nachträglich", async () => {
+    const { coach, athlete, athleteId, legDay, armDay, curl } = await setup();
+    const log = await started(athlete.bearer, { dayId: legDay.id });
+    const done = await complete(
+      athlete.bearer,
+      log,
+      asUpdate(log, addCustom({ exerciseId: curl.id, counted: false })),
+    );
+    const completed = done.body as WorkoutLog;
+    expect(completed.exercises[1]).toMatchObject({ exerciseId: curl.id, counted: false });
+    expect(await statNames(athlete.bearer)).toEqual([]);
+
+    const exerciseLog = await api()
+      .get(`/api/v1/athletes/${athleteId}/exercises/${curl.id}/log`)
+      .set("Authorization", coach.bearer);
+    expect(exerciseLog.status).toBe(200);
+    expect(exerciseLog.body.items).toEqual([]);
+
+    const next = await started(athlete.bearer, { dayId: armDay.id });
+    expect(next.exercises[0]!.previous).toBeNull();
+
+    // Der Coach sieht den Stand im Protokoll.
+    const coachView = await api()
+      .get(`/api/v1/athletes/${athleteId}/workout-logs/${log.id}`)
+      .set("Authorization", coach.bearer);
+    expect((coachView.body as WorkoutLog).exercises[1]!.counted).toBe(false);
+
+    const corrected = await put(
+      athlete.bearer,
+      completed,
+      asUpdate(completed, (body) => {
+        body.exercises[1]!.custom = {
+          name: "Bizepscurls",
+          exerciseId: curl.id,
+          counted: true,
+          restSeconds: 90,
+          targets: [],
+        };
+      }),
+    );
+    expect(corrected.status).toBe(200);
+    expect(await statNames(athlete.bearer)).toEqual(["Bizepscurls"]);
+  });
+
+  it("behält Verknüpfung und Haken, wenn eine ältere App sie nicht mitschickt", async () => {
+    const { athlete, legDay, curl } = await setup();
+    const log = await started(athlete.bearer, { dayId: legDay.id });
+    const saved = await put(
+      athlete.bearer,
+      log,
+      asUpdate(log, addCustom({ exerciseId: curl.id, counted: false })),
+    );
+    const linked = saved.body as WorkoutLog;
+
+    const again = await put(
+      athlete.bearer,
+      linked,
+      asUpdate(linked, (body) => {
+        body.exercises[1]!.custom = { name: "Bizepscurls", restSeconds: 60, targets: [] };
+      }),
+    );
+
+    expect((again.body as WorkoutLog).exercises[1]).toMatchObject({
+      exerciseId: curl.id,
+      counted: false,
+      restSeconds: 60,
+    });
+  });
+
+  it("speichert nicht sichtbare Katalogübungen als freie, ohne ihren Namen zu verraten", async () => {
+    const { athlete, legDay } = await setup();
+    const foreignCoach = await createAndLogin({ role: "coach" });
+    const secret = await createExercise(foreignCoach.bearer, { name: "Geheimübung" });
+    const log = await started(athlete.bearer, { dayId: legDay.id });
+
+    const saved = await put(
+      athlete.bearer,
+      log,
+      asUpdate(log, addCustom({ exerciseId: secret.id, name: "Mein Name" })),
+    );
+
+    expect(saved.status).toBe(200);
+    expect((saved.body as WorkoutLog).exercises[1]).toMatchObject({
+      exerciseId: null,
+      exerciseName: "Mein Name",
+    });
+  });
+
+  it("leitet eine inzwischen ersetzte Übung auf ihre Nachfolgerin um", async () => {
+    const { coach, athlete, athleteId, legDay, curl } = await setup();
+    await api()
+      .patch(`/api/v1/athletes/${athleteId}`)
+      .set("Authorization", coach.bearer)
+      .send({ permissions: { ownPlan: true } })
+      .expect(200);
+    const own = await createExercise(athlete.bearer, { name: "Curls sitzend" });
+    const log = await started(athlete.bearer, { dayId: legDay.id });
+    await api()
+      .post(`/api/v1/exercises/${own.id}/replace`)
+      .set("Authorization", coach.bearer)
+      .send({ targetId: curl.id })
+      .expect(200);
+
+    const saved = await put(
+      athlete.bearer,
+      log,
+      asUpdate(log, addCustom({ exerciseId: own.id, name: "Curls sitzend" })),
+    );
+
+    expect((saved.body as WorkoutLog).exercises[1]).toMatchObject({
+      exerciseId: curl.id,
+      exerciseName: "Bizepscurls",
+    });
+  });
+
+  it("wertet spontane Übungen auf Zeit nach der Dauer aus", async () => {
+    const { admin, athlete, legDay } = await setup();
+    const plank = await createExercise(admin.bearer, { name: "Plank", primaryMuscles: ["abs"] });
+    const log = await started(athlete.bearer, { dayId: legDay.id });
+
+    const done = await complete(
+      athlete.bearer,
+      log,
+      asUpdate(log, addCustom({ exerciseId: plank.id }, { durationSeconds: 45 })),
+    );
+
+    expect(done.status).toBe(200);
+    const stats = await api()
+      .get(`/api/v1/me/exercise-stats/${plank.id}`)
+      .set("Authorization", athlete.bearer);
+    expect(stats.body).toMatchObject({
+      metric: "maxDurationSeconds",
+      best: { maxDurationSeconds: { value: 45 } },
+    });
   });
 
   it("verlangt für neue Übungen Name und Vorgabe und schützt Plan-Übungen", async () => {
@@ -780,5 +987,96 @@ describe("Trainings für den Coach", () => {
 
     expect(await WorkoutLogModel.countDocuments({ athleteId })).toBe(0);
     expect(await WeeklyActivitiesModel.countDocuments({ athleteId })).toBe(0);
+  });
+});
+
+describe("Übungen zum spontanen Hinzufügen", () => {
+  it("schlägt Übungen anderer Plantage und zuletzt trainierte vor", async () => {
+    const { admin, athlete, legDay, curl } = await setup();
+    const butterfly = await createExercise(admin.bearer, {
+      name: "Butterfly",
+      primaryMuscles: ["chest"],
+    });
+    const yesterday = addDays(todayIsoDate(), -1);
+    const first = await started(athlete.bearer, { dayId: legDay.id, date: yesterday });
+    await complete(
+      athlete.bearer,
+      first,
+      asUpdate(first, addCustom({ exerciseId: butterfly.id })),
+    ).expect(200);
+
+    const log = await started(athlete.bearer, { dayId: legDay.id });
+    const items = await options(athlete.bearer, log);
+
+    // Kniebeuge steht schon im Training und fehlt deshalb.
+    expect(items.map((x) => x.name)).toEqual(["Bizepscurls", "Butterfly"]);
+    expect(items[0]).toMatchObject({
+      id: curl.id,
+      scope: "global",
+      plan: { dayNames: ["Arme"], restSeconds: null, targets: [{ kind: "working", repsMin: 12 }] },
+      lastDate: null,
+      previous: null,
+    });
+    expect(items[1]).toMatchObject({
+      plan: null,
+      lastDate: yesterday,
+      previous: { date: yesterday, sets: [{ weightKg: 20, reps: 10 }] },
+    });
+  });
+
+  it("durchsucht ohne Freigabe den globalen Katalog, Coach-Übungen nur aus dem Plan", async () => {
+    const { coach, athlete, athleteId, plan, legDay, squat, curl } = await setup();
+    const planned = await createExercise(coach.bearer, { name: "Curl am Turm" });
+    const hidden = await createExercise(coach.bearer, { name: "Curl geheim" });
+    const body = planBody(squat, curl);
+    body.days![1]!.exercises!.push({
+      exerciseId: planned.id,
+      sets: [{ kind: "working", repsMin: 10 }],
+    });
+    expect((await createActivePlan(coach.bearer, athleteId, body)).id).not.toBe(plan.id);
+    const day = (
+      await api().get("/api/v1/me/plan").set("Authorization", athlete.bearer).expect(200)
+    ).body.plan.days[0] as { id: string };
+    const log = await started(athlete.bearer, { dayId: day.id });
+    expect(day.id).not.toBe(legDay.id);
+
+    expect((await options(athlete.bearer, log, "curl")).map((x) => x.name)).toEqual([
+      "Curl am Turm",
+      "Bizepscurls",
+    ]);
+    // Der Katalog selbst bleibt gesperrt.
+    await api().get("/api/v1/exercises").set("Authorization", athlete.bearer).expect(403);
+
+    await api()
+      .patch(`/api/v1/athletes/${athleteId}`)
+      .set("Authorization", coach.bearer)
+      .send({ permissions: { ownPlan: true } })
+      .expect(200);
+    expect((await options(athlete.bearer, log, "curl")).map((x) => x.id)).toContain(hidden.id);
+  });
+
+  it("bietet archivierte Übungen nur an, solange sie im Plan stehen", async () => {
+    const { admin, athlete, legDay, curl } = await setup();
+    const old = await createExercise(admin.bearer, { name: "Curls alt" });
+    for (const id of [curl.id, old.id]) {
+      await api()
+        .post(`/api/v1/exercises/${id}/archive`)
+        .set("Authorization", admin.bearer)
+        .expect(200);
+    }
+    const log = await started(athlete.bearer, { dayId: legDay.id });
+
+    expect((await options(athlete.bearer, log, "curls")).map((x) => x.id)).toEqual([curl.id]);
+  });
+
+  it("gibt es nur zum eigenen Training", async () => {
+    const { athlete, legDay } = await setup();
+    const log = await started(athlete.bearer, { dayId: legDay.id });
+    const other = await createAndLogin({ role: "athlete" });
+
+    await api()
+      .get(`/api/v1/me/workout-logs/${log.id}/exercise-options`)
+      .set("Authorization", other.bearer)
+      .expect(404);
   });
 });

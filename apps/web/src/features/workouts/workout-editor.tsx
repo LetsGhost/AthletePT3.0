@@ -154,9 +154,13 @@ export function WorkoutEditor({ log, onReload, onCompleted }: WorkoutEditorProps
   const views = useMemo(() => {
     const byId = new Map(log.exercises.map((x) => [x.id, x]));
     return draft.exercises.map((x) =>
-      x.custom ? customExerciseView(x.id, x.custom) : byId.get(x.id)!,
+      x.custom ? customExerciseView(x.id, x.custom, byId.get(x.id)) : byId.get(x.id)!,
     );
   }, [log.exercises, draft.exercises]);
+  const usedIds = useMemo(
+    () => new Set(views.flatMap((x) => (x.exerciseId ? [x.exerciseId] : []))),
+    [views],
+  );
   const customCount = draft.exercises.filter((x) => x.custom).length;
   const open = openSetCount(draft);
   useWakeLock(running);
@@ -309,11 +313,17 @@ export function WorkoutEditor({ log, onReload, onCompleted }: WorkoutEditorProps
           <span className="text-muted text-xs">
             {customCount >= MAX_CUSTOM_WORKOUT_EXERCISES
               ? `Höchstens ${MAX_CUSTOM_WORKOUT_EXERCISES} zusätzliche Übungen`
-              : "Nur für dieses Training, z. B. zum Ausprobieren"}
+              : "Nur für dieses Training, aus dem Katalog oder frei"}
           </span>
         </span>
       </button>
-      <AddExerciseDialog open={adding} onOpenChange={setAdding} onAdd={addExercise} />
+      <AddExerciseDialog
+        logId={log.id}
+        usedIds={usedIds}
+        open={adding}
+        onOpenChange={setAdding}
+        onAdd={addExercise}
+      />
 
       <Card className="mt-2">
         <CardHeader title={running ? "Abschluss" : "Bewertung und Kommentar"} />
