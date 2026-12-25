@@ -338,7 +338,8 @@ export function ExerciseCard({
           )}
 
           {draft.sets.length > 0 && (
-            <div>
+            // Nicht markierbar: Langes Drücken knapp neben dem Wdh.-Feld soll keinen Text auswählen.
+            <div className="select-none">
               <div aria-hidden="true" className={cn(rowGrid, "text-muted px-2 pb-1 text-xs")}>
                 <span className="text-center">Satz</span>
                 <span>Vorgabe</span>
