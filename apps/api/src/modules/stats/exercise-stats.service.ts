@@ -126,7 +126,7 @@ export async function backfillWorkoutStats() {
   if (updated > 0) logger.info(`Kennzahlen für ${updated} Trainings neu berechnet`);
 }
 
-type LogForStats = Pick<StoredWorkoutLog, "_id" | "date" | "stats">;
+type LogForStats = Pick<StoredWorkoutLog, "_id" | "date" | "completedAt" | "stats">;
 
 interface ExerciseSessions {
   exerciseId: string;
@@ -157,7 +157,7 @@ async function loadLogs(athleteId: string, exerciseId?: string) {
       status: "completed",
       ...(exerciseId ? { "exercises.exerciseId": new Types.ObjectId(exerciseId) } : {}),
     },
-    { date: 1, stats: 1 },
+    { date: 1, completedAt: 1, stats: 1 },
   )
     .sort({ date: 1, completedAt: 1 })
     .lean<LogForStats[]>();
@@ -305,21 +305,29 @@ export async function getAthleteExerciseStats(
 }
 
 /**
- * Bestwerte, die ein gerade abgeschlossenes Training verbessert hat. Verglichen wird mit allen
- * anderen abgeschlossenen Trainings; beim ersten Mal gibt es noch keinen Bestwert zu schlagen.
+ * Bestwerte, die ein Training beim Abschließen verbessert hat. Verglichen wird mit allen davor
+ * abgeschlossenen Trainings, damit der Rückblick im Verlauf gleich bleibt; beim ersten Mal gibt es noch keinen Bestwert zu schlagen.
  * Übungen mit Gewicht: geschätztes Maximum und höchstes Gewicht, sonst Wiederholungen bzw. Dauer.
  */
 export async function findNewRecords(
   athleteId: string,
-  logId: Types.ObjectId,
+  log: Pick<StoredWorkoutLog, "_id" | "completedAt">,
 ): Promise<NewRecord[]> {
-  const groups = groupSessions(await loadLogs(athleteId));
+  const logId = log._id.toString();
+  const logs = await loadLogs(athleteId);
+  const groups = groupSessions(
+    logs.filter(
+      (l) =>
+        l._id.toString() === logId ||
+        (l.completedAt && log.completedAt && l.completedAt < log.completedAt),
+    ),
+  );
   const records: NewRecord[] = [];
   for (const group of groups.values()) {
-    const current = group.sessions.find((s) => s.logId === logId.toString());
+    const current = group.sessions.find((s) => s.logId === logId);
     // Normale Trainings nur gegen normale: ein leichteres Fremdgerät soll keine Bestwerte blockieren.
     const others = group.sessions.filter(
-      (s) => s.logId !== logId.toString() && (current?.deviating || !s.deviating),
+      (s) => s.logId !== logId && (current?.deviating || !s.deviating),
     );
     if (!current || others.length === 0) continue;
     const metric = primaryMetric(group.sessions);

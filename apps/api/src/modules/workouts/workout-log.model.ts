@@ -2,6 +2,7 @@ import {
   planTypes,
   setKinds,
   workoutStatuses,
+  type ChallengeWorkoutUpdate,
   type PlanType,
   type SetKind,
   type WorkoutStatus,
@@ -78,6 +79,11 @@ export interface StoredWorkoutLog {
   stats: StoredExerciseStats[];
   /** Stand der Berechnung von `stats` (siehe `WORKOUT_STATS_VERSION`), `null` = noch nie. */
   statsVersion: number | null;
+  /**
+   * Wirkung auf Challenges beim Abschließen, für den Rückblick im Verlauf. Lässt sich später nicht
+   * mehr berechnen (Stand der anderen Teilnehmer). Fehlt bei älteren Protokollen.
+   */
+  challengeUpdates?: ChallengeWorkoutUpdate[] | null;
   lastWriteVia?: StoredWriteSource | null;
   createdAt: Date;
   updatedAt: Date;
@@ -159,6 +165,8 @@ const workoutLogSchema = new Schema(
     completedAt: { type: Date, default: null },
     stats: { type: [exerciseStatsSchema], default: [] },
     statsVersion: nullableNumber,
+    // Ohne Default: Mongoose würde sonst ein leeres Array anlegen.
+    challengeUpdates: { type: [Schema.Types.Mixed], default: undefined },
     ...writeSourceField,
   },
   { timestamps: true },

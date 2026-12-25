@@ -107,6 +107,53 @@ function protocolPreview(name: string) {
 
 export const releaseNotes: WhatsNewRelease[] = [
   {
+    id: "3.6",
+    version: "3.6",
+    date: "2026-12-25",
+    roles: ["athlete"],
+    items: [
+      {
+        title: "Dein Abschluss zum Nachlesen",
+        text: "Öffne im Verlauf ein Training und sieh noch einmal deine Bestleistungen, Dauer und Volumen. Die einzelnen Sätze findest du daneben unter „Protokoll“.",
+        icon: History,
+        preview: (
+          <PreviewStack>
+            <PreviewCard tone="records">
+              <PreviewRow>
+                <PreviewTextGroup grow>
+                  <PreviewText size="lg">1 neue Bestleistung</PreviewText>
+                  <PreviewText size="sm" muted>
+                    Bankdrücken
+                  </PreviewText>
+                </PreviewTextGroup>
+                <PreviewTextGroup align="right">
+                  <PreviewText>82,5 kg × 8</PreviewText>
+                  <PreviewText size="sm" tone="records">
+                    +2,5 kg
+                  </PreviewText>
+                </PreviewTextGroup>
+              </PreviewRow>
+            </PreviewCard>
+            <PreviewGrid columns={2}>
+              <PreviewCard>
+                <PreviewText size="sm" muted>
+                  Dauer
+                </PreviewText>
+                <PreviewText size="xl">52 min</PreviewText>
+              </PreviewCard>
+              <PreviewCard>
+                <PreviewText size="sm" muted>
+                  Volumen
+                </PreviewText>
+                <PreviewText size="xl">4.974 kg</PreviewText>
+              </PreviewCard>
+            </PreviewGrid>
+          </PreviewStack>
+        ),
+      },
+    ],
+  },
+  {
     id: "3.5",
     version: "3.5",
     date: "2026-11-05",

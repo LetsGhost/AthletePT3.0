@@ -689,7 +689,7 @@ describe("Training durchführen", () => {
       })),
     });
     mockWorkout(log);
-    renderApp(`/workouts/${log.id}`);
+    renderApp(`/workouts/${log.id}?ansicht=protokoll`);
 
     const table = await screen.findByRole("table", { name: "Sätze Bankdrücken" });
     const rows = within(table).getAllByRole("row");
@@ -698,6 +698,82 @@ describe("Training durchführen", () => {
     expect(rows[3]).toHaveTextContent("nicht gemacht");
     expect(screen.getByText("9 von 10")).toBeInTheDocument();
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+  });
+
+  it("zeigt im Verlauf die Zusammenfassung vom Abschluss und daneben das Protokoll", async () => {
+    signInAsAthlete();
+    const base = buildWorkoutLog();
+    let weightKg = 82.5;
+    const build = () =>
+      buildWorkoutLog({
+        status: "completed",
+        completedAt: "2026-10-13T16:52:00.000Z",
+        editableUntil: "2026-10-20T16:52:00.000Z",
+        exercises: base.exercises.map((x) => ({
+          ...x,
+          sets: x.sets.map((s) => ({ ...s, weightKg, done: true })),
+        })),
+      });
+    const log = build();
+    const saves = mockWorkout(log);
+    server.use(
+      http.get(apiUrl(`/me/workout-logs/${log.id}/completion`), () =>
+        HttpResponse.json({
+          ...build(),
+          newRecords: [
+            {
+              exerciseId: log.exercises[0]!.exerciseId,
+              exerciseName: "Bankdrücken",
+              kind: "topWeightKg",
+              value: weightKg,
+              previous: 80,
+            },
+          ],
+          averageDurationMinutes: 55,
+          challenges: [
+            {
+              id: "6acd3920c0072ec254663b01",
+              kind: "coach",
+              metric: "workouts",
+              scoring: "ranking",
+              title: "Fleißigste im Team",
+              goalValue: null,
+              gained: 1,
+              score: 4,
+              teamScore: 9,
+              rank: 1,
+              previousRank: 2,
+              participantCount: 3,
+              entryPending: false,
+            },
+          ],
+        }),
+      ),
+    );
+    const user = userEvent.setup();
+    renderApp(`/workouts/${log.id}`);
+
+    const summary = await screen.findByRole("tabpanel", { name: "Zusammenfassung" });
+    const records = await within(summary).findByRole("region", { name: "1 neue Bestleistung" });
+    expect(records).toHaveTextContent("82,5 kg");
+    expect(records).toHaveTextContent("davor noch nie");
+    expect(within(summary).getByText("Dauer").closest("div")).toHaveTextContent("52 minØ 55 min");
+    expect(within(summary).getByRole("region", { name: "Challenges" })).toHaveTextContent("danach");
+    expect(screen.queryByLabelText("Kommentar für deinen Coach")).not.toBeVisible();
+
+    // Eine Korrektur wird auch nach dem sofortigen Tab-Wechsel gespeichert.
+    await user.click(screen.getByRole("tab", { name: "Protokoll" }));
+    await user.type(screen.getByLabelText("Kommentar für deinen Coach"), "Zu schwer");
+    weightKg = 85;
+    await user.click(screen.getByRole("tab", { name: "Zusammenfassung" }));
+    await waitFor(() => expect(saves.at(-1)).toMatchObject({ notes: "Zu schwer" }), {
+      timeout: AUTOSAVE_DELAY_MS + 1500,
+    });
+    await waitFor(() =>
+      expect(screen.getByRole("region", { name: "1 neue Bestleistung" })).toHaveTextContent(
+        "85 kg",
+      ),
+    );
   });
 
   it("meldet ein unbekanntes Training", async () => {

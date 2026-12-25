@@ -27,6 +27,7 @@ export const workoutKeys = {
   myWeek: (week: string | null) => [...workoutKeys.myWeeks(), week] as const,
   myList: () => [...workoutKeys.all, "my-list"] as const,
   mine: (id: string) => [...workoutKeys.all, "mine", id] as const,
+  completion: (id: string) => [...workoutKeys.all, "completion", id] as const,
   athlete: (athleteId: string) => [...workoutKeys.all, "athlete", athleteId] as const,
   athleteWeek: (athleteId: string, week: string | null) =>
     [...workoutKeys.athlete(athleteId), "week", week] as const,
@@ -67,6 +68,15 @@ export function useMyWorkout(id: string) {
     queryFn: () => api<WorkoutLog>(`/me/workout-logs/${encodeURIComponent(id)}`),
     // Während des Trainings nicht im Hintergrund neu laden, das Formular ist die Quelle.
     refetchOnWindowFocus: false,
+  });
+}
+
+/** Abschluss-Bildschirm eines früheren Trainings, z. B. mit den Bestwerten von damals. */
+export function useWorkoutCompletion(id: string) {
+  return useQuery({
+    queryKey: workoutKeys.completion(id),
+    queryFn: () =>
+      api<CompleteWorkoutResponse>(`/me/workout-logs/${encodeURIComponent(id)}/completion`),
   });
 }
 
