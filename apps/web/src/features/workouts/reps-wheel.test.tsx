@@ -68,6 +68,39 @@ describe("RepsWheelField", () => {
     expect(screen.queryByRole("spinbutton")).not.toBeInTheDocument();
   });
 
+  it("sperrt die Textauswahl der Seite beim Halten und solange das Rad offen ist", () => {
+    const { unmount } = render(<Harness initial="8" />);
+    const root = document.documentElement;
+    const input = screen.getByRole("textbox", { name: "Wdh" });
+
+    fireEvent.pointerDown(input, { button: 0, clientX: 10, clientY: 100 });
+    expect(root).toHaveClass("selection-locked");
+    fireEvent.pointerUp(input);
+    expect(root).not.toHaveClass("selection-locked");
+
+    hold(input);
+    fireEvent.pointerUp(input);
+    expect(root).toHaveClass("selection-locked");
+    fireEvent.click(screen.getByRole("spinbutton").previousElementSibling!);
+    expect(root).not.toHaveClass("selection-locked");
+
+    hold(input);
+    unmount();
+    expect(root).not.toHaveClass("selection-locked");
+  });
+
+  it("entfernt beim Öffnen eine schon entstandene Markierung", () => {
+    render(
+      <>
+        <p>Bankdrücken</p>
+        <Harness initial="8" />
+      </>,
+    );
+    window.getSelection()!.selectAllChildren(screen.getByText("Bankdrücken"));
+    hold(screen.getByRole("textbox", { name: "Wdh" }));
+    expect(window.getSelection()!.toString()).toBe("");
+  });
+
   it("ändert den Wert durch Ziehen nach oben", () => {
     render(<Harness initial="8" />);
     const input = screen.getByRole("textbox", { name: "Wdh" });

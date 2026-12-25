@@ -152,6 +152,19 @@
     min-height: 100dvh;
   }
 
+  /* Solange das Zahlenrad im Training gehalten wird oder offen ist */
+  .selection-locked {
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  /* Eingaben bleiben auch in nicht markierbaren Bereichen bedienbar (Safari) */
+  input,
+  textarea {
+    -webkit-user-select: text;
+    user-select: text;
+  }
+
   /* Sichtbarer Fokus für Tastaturnutzer, überall gleich */
   :focus-visible {
     outline: 2px solid var(--accent);

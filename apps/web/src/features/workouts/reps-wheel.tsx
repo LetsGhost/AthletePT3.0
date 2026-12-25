@@ -9,6 +9,10 @@ const MAX = 100;
 
 const clamp = (p: number) => Math.max(0, Math.min(MAX, p));
 
+/** Sperrt die Textauswahl der ganzen Seite: sonst markiert langes Drücken Text neben dem Feld. */
+const lockSelection = (locked: boolean) =>
+  document.documentElement.classList.toggle("selection-locked", locked);
+
 interface Pick {
   /** Position im Rad, während des Ziehens auch zwischen zwei Zahlen. */
   p: number;
@@ -60,6 +64,8 @@ export function RepsWheelField({
     drag.current = { y, p, last: p };
     moved.current = true;
     inputRef.current?.blur();
+    // Der Browser kann schon vor dem Rad etwas markiert haben.
+    window.getSelection()?.removeAllRanges();
     setPick({ p, orig: value, dragging: true });
     // Nur ein leeres Feld sofort füllen, sonst würden Werte über 100 still gekürzt.
     if (value === "") write(p);
@@ -72,8 +78,10 @@ export function RepsWheelField({
   }
 
   function cancelHold() {
-    if (hold.current) clearTimeout(hold.current.timer);
+    if (!hold.current) return;
+    clearTimeout(hold.current.timer);
     hold.current = null;
+    lockSelection(false);
   }
 
   const onDragMove = useEffectEvent((e: PointerEvent) => {
@@ -103,6 +111,7 @@ export function RepsWheelField({
   useEffect(() => {
     const wheel = wheelRef.current;
     if (!isOpen || !wheel) return;
+    lockSelection(true);
     wheel.focus({ preventScroll: true });
     // Während des Ziehens darf die Seite nicht mitscrollen (React-onWheel ist passiv).
     const noScroll = (e: TouchEvent) => drag.current && e.preventDefault();
@@ -114,6 +123,7 @@ export function RepsWheelField({
     window.addEventListener("pointercancel", end);
     window.addEventListener("touchmove", noScroll, { passive: false });
     return () => {
+      lockSelection(false);
       wheel.removeEventListener("wheel", turn);
       window.removeEventListener("pointermove", onDragMove);
       window.removeEventListener("pointerup", end);
@@ -137,6 +147,7 @@ export function RepsWheelField({
         onPointerDown={(e) => {
           if (e.button !== 0) return;
           cancelHold();
+          lockSelection(true);
           const y = e.clientY;
           hold.current = { timer: window.setTimeout(() => open(y), HOLD_MS), x: e.clientX, y };
         }}
