@@ -25,7 +25,7 @@ import type { z } from "zod";
 import { ConflictError, NotFoundError, ValidationError } from "../../lib/errors";
 import type { AuthContext } from "../../types/express";
 import { getAccessibleAthlete, getAthleteOfCoach } from "../athletes/athlete-access";
-import { updatesAfterWorkout } from "../challenges/challenge.service";
+import { pastUpdates, updatesAfterWorkout } from "../challenges/challenge.service";
 import { resolveMerged } from "../exercises/exercise-merge";
 import { ExerciseModel } from "../exercises/exercise.model";
 import { durationMinutes } from "../stats/activity.service";
@@ -594,10 +594,12 @@ export async function updateMyWorkout(
   return saveLog(log, input, via);
 }
 
-/** Durchschnittliche Dauer der letzten abgeschlossenen Trainings außer `logId`, ohne Ausreißer. */
-async function averageDurationMinutes(athleteId: string, logId: Types.ObjectId) {
+type CompletedLog = Pick<StoredWorkoutLog, "_id" | "completedAt">;
+
+/** Durchschnittliche Dauer der letzten vor `log` abgeschlossenen Trainings, ohne Ausreißer. */
+async function averageDurationMinutes(athleteId: string, log: CompletedLog) {
   const logs = await WorkoutLogModel.find(
-    { athleteId, status: "completed", _id: { $ne: logId } },
+    { athleteId, status: "completed", completedAt: { $lt: log.completedAt } },
     { startedAt: 1, completedAt: 1 },
   )
     .sort({ completedAt: -1 })
@@ -619,16 +621,43 @@ export async function completeMyWorkout(
   if (log.status !== "in_progress") {
     throw new ConflictError("Das Training ist bereits abgeschlossen.", "workout_not_in_progress");
   }
-  const completed = await saveLog(log, input, via, {
-    status: "completed",
-    completedAt: new Date(),
-  });
+  const completedAt = new Date();
+  const completed = await saveLog(log, input, via, { status: "completed", completedAt });
+  const completedLog = { _id: log._id, completedAt };
   const [newRecords, average, challenges] = await Promise.all([
-    findNewRecords(athleteId, log._id),
-    averageDurationMinutes(athleteId, log._id),
+    findNewRecords(athleteId, completedLog),
+    averageDurationMinutes(athleteId, completedLog),
     updatesAfterWorkout(athleteId, log),
   ]);
+  if (challenges.length > 0) {
+    await WorkoutLogModel.updateOne(
+      { _id: log._id },
+      { $set: { challengeUpdates: challenges } },
+      { timestamps: false },
+    );
+  }
   return { ...completed, newRecords, averageDurationMinutes: average, challenges };
+}
+
+/**
+ * Abschluss-Bildschirm eines früheren Trainings, auf dem Stand von damals: Bestwerte und übliche
+ * Dauer aus den davor abgeschlossenen Trainings (Korrekturen zählen mit), Challenges wie gemeldet.
+ */
+export async function getMyWorkoutCompletion(
+  athleteId: string,
+  logId: string,
+): Promise<CompleteWorkoutResponse> {
+  const log = await findOwnLog(athleteId, logId);
+  if (log.status !== "completed") {
+    throw new ConflictError("Das Training ist nicht abgeschlossen.", "workout_not_completed");
+  }
+  const [dto, newRecords, average, challenges] = await Promise.all([
+    toLogDto(log, "athlete"),
+    findNewRecords(athleteId, log),
+    averageDurationMinutes(athleteId, log),
+    pastUpdates(athleteId, log.challengeUpdates ?? []),
+  ]);
+  return { ...dto, newRecords, averageDurationMinutes: average, challenges };
 }
 
 /** Verwirft ein laufendes Training oder nimmt eine Absage zurück. Erledigtes bleibt. */

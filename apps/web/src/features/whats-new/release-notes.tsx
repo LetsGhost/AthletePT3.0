@@ -109,7 +109,7 @@ export const releaseNotes: WhatsNewRelease[] = [
   {
     id: "3.6",
     version: "3.6",
-    date: "2026-12-24",
+    date: "2026-12-25",
     items: [
       {
         title: "Spontane Übung aus dem Katalog",
@@ -147,6 +147,46 @@ export const releaseNotes: WhatsNewRelease[] = [
               3 × 10 Wdh. · 42,5 kg
             </PreviewText>
           </PreviewCard>
+        ),
+      },
+      {
+        title: "Dein Abschluss zum Nachlesen",
+        text: "Öffne im Verlauf ein Training und sieh noch einmal deine Bestleistungen, Dauer und Volumen. Die einzelnen Sätze findest du daneben unter „Protokoll“.",
+        icon: History,
+        roles: ["athlete"],
+        preview: (
+          <PreviewStack>
+            <PreviewCard tone="records">
+              <PreviewRow>
+                <PreviewTextGroup grow>
+                  <PreviewText size="lg">1 neue Bestleistung</PreviewText>
+                  <PreviewText size="sm" muted>
+                    Bankdrücken
+                  </PreviewText>
+                </PreviewTextGroup>
+                <PreviewTextGroup align="right">
+                  <PreviewText>82,5 kg × 8</PreviewText>
+                  <PreviewText size="sm" tone="records">
+                    +2,5 kg
+                  </PreviewText>
+                </PreviewTextGroup>
+              </PreviewRow>
+            </PreviewCard>
+            <PreviewGrid columns={2}>
+              <PreviewCard>
+                <PreviewText size="sm" muted>
+                  Dauer
+                </PreviewText>
+                <PreviewText size="xl">52 min</PreviewText>
+              </PreviewCard>
+              <PreviewCard>
+                <PreviewText size="sm" muted>
+                  Volumen
+                </PreviewText>
+                <PreviewText size="xl">4.974 kg</PreviewText>
+              </PreviewCard>
+            </PreviewGrid>
+          </PreviewStack>
         ),
       },
     ],

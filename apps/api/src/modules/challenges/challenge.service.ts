@@ -384,6 +384,24 @@ export async function updatesAfterWorkout(
   return updates.filter((u) => u !== null);
 }
 
+/**
+ * Gespeicherte Wirkung eines Trainings für den Rückblick im Verlauf. Ohne offene Tagesvorgaben (die
+ * galten nur am Tag selbst) und ohne Challenges, die der Athlet nicht mehr öffnen kann.
+ */
+export async function pastUpdates(
+  athleteId: string,
+  updates: readonly ChallengeWorkoutUpdate[],
+): Promise<ChallengeWorkoutUpdate[]> {
+  const gained = updates.filter((u) => !u.entryPending);
+  if (gained.length === 0) return [];
+  const existing = await ChallengeModel.find(
+    { _id: { $in: gained.map((u) => u.id) }, participantIds: new Types.ObjectId(athleteId) },
+    { _id: 1 },
+  ).lean();
+  const ids = new Set(existing.map((c) => c._id.toString()));
+  return gained.filter((u) => ids.has(u.id));
+}
+
 async function notifyOvertaken(
   athleteId: string,
   overtaken: readonly { challenge: StoredChallenge; athleteIds: string[] }[],

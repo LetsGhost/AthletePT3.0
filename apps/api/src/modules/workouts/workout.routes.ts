@@ -155,6 +155,23 @@ me.route({
 });
 
 me.route({
+  method: "get",
+  path: "/workout-logs/:id/completion",
+  summary: "Abschluss eines Trainings ansehen",
+  description:
+    "Dieselbe Antwort wie beim Abschließen, auf dem Stand von damals: Bestwerte und " +
+    "Durchschnittsdauer im Vergleich zu den davor abgeschlossenen Trainings. `challenges` ist leer " +
+    "bei Trainings, die vor Einführung dieser Funktion abgeschlossen wurden. Läuft das Training " +
+    "noch oder wurde es abgesagt: 409 `workout_not_completed`.",
+  auth: ["athlete"],
+  apiKeyScope: "workouts:read",
+  params: logParams,
+  response: completeWorkoutResponseSchema,
+  errors: [404, 409],
+  handler: ({ auth, params }) => workoutService.getMyWorkoutCompletion(auth.userId, params.id),
+});
+
+me.route({
   method: "delete",
   path: "/workout-logs/:id",
   summary: "Training verwerfen oder Absage zurücknehmen",

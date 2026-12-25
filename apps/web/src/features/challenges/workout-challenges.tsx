@@ -8,9 +8,10 @@ import { ChallengeIcon } from "./challenge-visuals";
 import { kindTone } from "./tones";
 import { workoutUpdateText } from "./format";
 
-function standing(update: ChallengeWorkoutUpdate) {
+function standing(update: ChallengeWorkoutUpdate, past: boolean) {
   if (update.entryPending) return { text: "Eintragen", up: false };
   if (update.kind === "duel") {
+    if (past) return update.rank === 1 ? { text: "In Führung", up: false } : null;
     return { text: update.rank === 1 ? "Du führst" : "Dranbleiben", up: false };
   }
   if (update.scoring !== "ranking" || update.participantCount < 2) return null;
@@ -18,8 +19,14 @@ function standing(update: ChallengeWorkoutUpdate) {
   return { text: `Platz ${update.rank}`, up: climbed > 0, climbed };
 }
 
+interface WorkoutChallengesProps {
+  updates: readonly ChallengeWorkoutUpdate[];
+  /** Rückblick auf ein früheres Training: Der Stand ist der von damals. */
+  past?: boolean;
+}
+
 /** Abschluss-Bildschirm: was das Training in laufenden Challenges bewirkt hat. */
-export function WorkoutChallenges({ updates }: { updates: readonly ChallengeWorkoutUpdate[] }) {
+export function WorkoutChallenges({ updates, past = false }: WorkoutChallengesProps) {
   if (updates.length === 0) return null;
   return (
     <section
@@ -36,7 +43,7 @@ export function WorkoutChallenges({ updates }: { updates: readonly ChallengeWork
       </div>
       <ul>
         {updates.map((update) => {
-          const side = standing(update);
+          const side = standing(update, past);
           return (
             <li key={update.id}>
               <Link
@@ -48,7 +55,7 @@ export function WorkoutChallenges({ updates }: { updates: readonly ChallengeWork
                   <span className="truncate text-sm font-medium">
                     {update.kind === "duel" ? `Duell · ${update.title}` : update.title}
                   </span>
-                  <span className="text-muted text-xs">{workoutUpdateText(update)}</span>
+                  <span className="text-muted text-xs">{workoutUpdateText(update, past)}</span>
                 </span>
                 {side && (
                   <span

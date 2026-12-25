@@ -29,6 +29,7 @@ export const workoutKeys = {
   myList: () => [...workoutKeys.all, "my-list"] as const,
   mine: (id: string) => [...workoutKeys.all, "mine", id] as const,
   options: (id: string, search: string) => [...workoutKeys.all, "options", id, search] as const,
+  completion: (id: string) => [...workoutKeys.all, "completion", id] as const,
   athlete: (athleteId: string) => [...workoutKeys.all, "athlete", athleteId] as const,
   athleteWeek: (athleteId: string, week: string | null) =>
     [...workoutKeys.athlete(athleteId), "week", week] as const,
@@ -82,6 +83,15 @@ export function useExerciseOptions(logId: string, search = "") {
         `/me/workout-logs/${encodeURIComponent(logId)}/exercise-options${query}`,
       ),
     placeholderData: search ? keepPreviousData : undefined,
+  });
+}
+
+/** Abschluss-Bildschirm eines früheren Trainings, z. B. mit den Bestwerten von damals. */
+export function useWorkoutCompletion(id: string) {
+  return useQuery({
+    queryKey: workoutKeys.completion(id),
+    queryFn: () =>
+      api<CompleteWorkoutResponse>(`/me/workout-logs/${encodeURIComponent(id)}/completion`),
   });
 }
 

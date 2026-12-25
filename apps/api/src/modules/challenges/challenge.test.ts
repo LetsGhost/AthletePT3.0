@@ -302,6 +302,35 @@ describe("Challenges (API)", () => {
     return completed.body as CompleteWorkoutResponse;
   }
 
+  it("merkt sich die Wirkung eines Trainings für den Rückblick im Verlauf", async () => {
+    const { coach, athlete, athleteId, teammateId, dayId } = await setup();
+    const create = async (overrides: Partial<CreateCoachChallengeRequest> = {}) => {
+      const res = await api()
+        .post("/api/v1/coach/challenges")
+        .set("Authorization", coach.bearer)
+        .send(challenge([athleteId, teammateId], overrides));
+      expect(res.status).toBe(201);
+      return res.body as ChallengeDetail;
+    };
+    const volume = await create();
+    await create({ title: "Klimmzüge", metric: "manual", manualMode: "check" });
+    const completed = await completeWorkout(athlete.bearer, dayId);
+    expect(completed.challenges).toHaveLength(2);
+    const past = async () =>
+      (
+        await api()
+          .get(`/api/v1/me/workout-logs/${completed.id}/completion`)
+          .set("Authorization", athlete.bearer)
+          .expect(200)
+      ).body.challenges;
+
+    // Offene Tagesvorgaben galten nur am Tag selbst.
+    expect(await past()).toEqual(completed.challenges.filter((c) => !c.entryPending));
+    // Gelöschte Challenges ließen sich nicht mehr öffnen.
+    await ChallengeModel.deleteOne({ _id: volume.id });
+    expect(await past()).toEqual([]);
+  });
+
   it("legt eine Challenge an, benachrichtigt und wertet abgeschlossene Trainings", async () => {
     const { coach, athlete, athleteId, teammateId, dayId } = await setup();
     const created = await api()
