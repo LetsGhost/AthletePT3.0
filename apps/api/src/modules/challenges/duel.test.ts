@@ -10,10 +10,12 @@ import {
   type UpdateWorkoutRequest,
   type WorkoutLog,
 } from "@athletept/shared";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { api, createAndLogin, createUser, login } from "../../../test/helpers";
 import { sentMails } from "../../lib/mail/mailer";
+import { NotificationModel } from "../notifications/notification.model";
+import { WorkoutLogModel } from "../workouts/workout-log.model";
 import { runChallengeJob } from "./challenge-job";
 import { ChallengeModel } from "./challenge.model";
 
@@ -101,11 +103,11 @@ async function notifications(bearer: string) {
   return res.body as NotificationListResponse;
 }
 
-async function completeWorkout(bearer: string, dayId: string) {
+async function completeWorkout(bearer: string, dayId: string, date = todayIsoDate()) {
   const started = await api()
     .post("/api/v1/me/workout-logs")
     .set("Authorization", bearer)
-    .send({ dayId, date: todayIsoDate() });
+    .send({ dayId, date });
   const completed = await api()
     .post(`/api/v1/me/workout-logs/${started.body.id}/complete`)
     .set("Authorization", bearer)
@@ -120,6 +122,25 @@ async function completeWorkout(bearer: string, dayId: string) {
     } satisfies UpdateWorkoutRequest);
   return completed.body as CompleteWorkoutResponse;
 }
+
+const daysAgo = (days: number) => addDays(todayIsoDate(), -days);
+
+/** Angenommenes Duell, das zurückdatiert bis gestern lief. */
+async function endedDuel(max: string, lena: string) {
+  const created = await challenge(max, "lena@example.com");
+  const id = created.body.id as string;
+  await api().post(`/api/v1/me/duels/${id}/accept`).set("Authorization", lena);
+  await ChallengeModel.updateOne({ _id: id }, { startDate: daysAgo(7), endDate: daysAgo(1) });
+  return id;
+}
+
+async function getDuel(bearer: string, id: string) {
+  const res = await api().get(`/api/v1/me/challenges/${id}`).set("Authorization", bearer);
+  return res.body as ChallengeDetail;
+}
+
+const finishedOf = async (bearer: string) =>
+  (await notifications(bearer)).items.filter((n) => n.kind === "challenge_finished");
 
 describe("Duelle", () => {
   it("lädt per E-Mail ein, startet bei Annahme und wertet über Coach-Grenzen", async () => {
@@ -350,5 +371,128 @@ describe("Duelle", () => {
       .set("Authorization", max.bearer);
     expect(read.status).toBe(204);
     expect((await notifications(max.bearer)).unreadCount).toBe(0);
+  });
+
+  it("schließt ein Training auch ab, wenn die Benachrichtigung scheitert", async () => {
+    const { max, lena, dayId, lenaDayId } = await setup();
+    const created = await challenge(max.bearer, "lena@example.com");
+    await api()
+      .post(`/api/v1/me/duels/${created.body.id}/accept`)
+      .set("Authorization", lena.bearer);
+    await completeWorkout(lena.bearer, lenaDayId);
+    await completeWorkout(max.bearer, dayId);
+
+    // Das zweite Training überholt Lena und löst damit eine Benachrichtigung aus.
+    const insert = vi
+      .spyOn(NotificationModel, "insertMany")
+      .mockRejectedValueOnce(new Error("Datenbank nicht erreichbar"));
+    const completed = await completeWorkout(max.bearer, dayId);
+    expect(insert).toHaveBeenCalledOnce();
+    insert.mockRestore();
+
+    expect(completed.status).toBe("completed");
+    expect(completed.challenges[0]).toMatchObject({ rank: 1, previousRank: 2 });
+  });
+
+  it("ändert ein gemeldetes Ergebnis durch Nachträge und Korrekturen nicht mehr", async () => {
+    const { max, lena, dayId, lenaDayId } = await setup();
+    const id = await endedDuel(max.bearer, lena.bearer);
+    const winning = await completeWorkout(lena.bearer, lenaDayId, daysAgo(2));
+    // Vor der Meldung zählen nachgetragene Trainings noch.
+    expect((await getDuel(lena.bearer, id)).me).toMatchObject({ score: 500, achieved: true });
+    await runChallengeJob();
+    const reported = await getDuel(max.bearer, id);
+
+    await completeWorkout(max.bearer, dayId, daysAgo(2));
+    await completeWorkout(max.bearer, dayId, daysAgo(3));
+    const corrected = await api()
+      .put(`/api/v1/me/workout-logs/${winning.id}`)
+      .set("Authorization", lena.bearer)
+      .send({
+        revision: winning.revision,
+        rating: null,
+        notes: null,
+        exercises: winning.exercises.map((e) => ({
+          id: e.id,
+          sets: [{ weightKg: 10, reps: 1, done: true }],
+        })),
+      } satisfies UpdateWorkoutRequest);
+    expect(corrected.status).toBe(200);
+    await runChallengeJob();
+
+    const after = await getDuel(max.bearer, id);
+    expect(after).toEqual(reported);
+    expect(after.standings.map((s) => [s.name, s.score, s.achieved])).toEqual([
+      ["Lena B.", 500, true],
+      ["Max Muster", 0, false],
+    ]);
+    expect(after.daily).toEqual([expect.objectContaining({ date: daysAgo(2), value: 500 })]);
+    expect(await finishedOf(lena.bearer)).toEqual([
+      expect.objectContaining({ title: "Duell gegen Max M. gewonnen" }),
+    ]);
+  });
+
+  it("wartet mit dem Ergebnis auf ein noch laufendes Training, aber nicht auf vergessene", async () => {
+    const { max, lena, dayId } = await setup();
+    const id = await endedDuel(max.bearer, lena.bearer);
+    const started = await api()
+      .post("/api/v1/me/workout-logs")
+      .set("Authorization", max.bearer)
+      .send({ dayId, date: daysAgo(1) });
+    await runChallengeJob();
+    expect(await finishedOf(max.bearer)).toEqual([]);
+    expect((await ChallengeModel.findById(id).lean())!.result).toBeUndefined();
+
+    await WorkoutLogModel.updateOne(
+      { _id: started.body.id },
+      { startedAt: new Date(Date.now() - 7 * 60 * 60 * 1000) },
+    );
+    await runChallengeJob();
+    expect(await finishedOf(max.bearer)).toHaveLength(1);
+  });
+
+  it("schreibt beim Aufgeben und bei früher gemeldeten Duellen fest, ohne neu zu melden", async () => {
+    const { max, lena, dayId, lenaDayId } = await setup();
+    // Vor 3.6 gemeldet: noch ohne festgeschriebenes Ergebnis.
+    const old = await endedDuel(max.bearer, lena.bearer);
+    await ChallengeModel.updateOne({ _id: old }, { resultNotifiedAt: new Date() });
+    await completeWorkout(lena.bearer, lenaDayId, daysAgo(2));
+    await runChallengeJob();
+    expect(await finishedOf(lena.bearer)).toEqual([]);
+
+    const created = await challenge(max.bearer, "lena@example.com");
+    const id = created.body.id as string;
+    await api().post(`/api/v1/me/duels/${id}/accept`).set("Authorization", lena.bearer);
+    const gaveUp = await api()
+      .post(`/api/v1/me/duels/${id}/give-up`)
+      .set("Authorization", max.bearer);
+    expect(gaveUp.status).toBe(200);
+
+    await completeWorkout(max.bearer, dayId, daysAgo(2));
+    await completeWorkout(max.bearer, dayId, daysAgo(3));
+    await completeWorkout(max.bearer, dayId);
+    expect((await getDuel(lena.bearer, old)).me).toMatchObject({ score: 500, achieved: true });
+    expect((await getDuel(max.bearer, id)).me).toMatchObject({
+      score: 0,
+      rank: 2,
+      achieved: false,
+    });
+  });
+
+  it("entfernt gelöschte Athleten aus dem festgeschriebenen Ergebnis", async () => {
+    const { max, lena, lenaId, lenaDayId, coachB } = await setup();
+    const id = await endedDuel(max.bearer, lena.bearer);
+    await completeWorkout(lena.bearer, lenaDayId, daysAgo(2));
+    await runChallengeJob();
+    const deleted = await api()
+      .delete(`/api/v1/athletes/${lenaId}`)
+      .set("Authorization", coachB.bearer);
+    expect(deleted.status).toBe(204);
+
+    expect(JSON.stringify((await ChallengeModel.findById(id).lean())!.result)).not.toContain(
+      lenaId,
+    );
+    // Max wird dadurch nicht nachträglich zum Sieger.
+    expect((await getDuel(max.bearer, id)).me).toMatchObject({ rank: 2, achieved: false });
   });
 });

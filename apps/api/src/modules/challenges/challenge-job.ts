@@ -1,11 +1,14 @@
 import { badgeTierLabels, tierFor, todayIsoDate } from "@athletept/shared";
 import { logger } from "../../lib/logger/logger";
 import { notify, type NewNotification } from "../notifications/notification.service";
-import { displayName, duelStateOf, loadScoreData, score, usersOf } from "./challenge-view";
+import { displayName, freezeResult, usersOf } from "./challenge-view";
 import { ChallengeModel, type StoredChallenge } from "./challenge.model";
 import { ensureSystemRounds } from "./system.service";
+import { WorkoutLogModel } from "../workouts/workout-log.model";
 
 const INTERVAL_MS = 60 * 60 * 1000;
+/** So lange nach dem Start wartet das Ergebnis auf ein noch laufendes Training. */
+const RUNNING_WORKOUT_GRACE_MS = 6 * 60 * 60 * 1000;
 const numberFormat = new Intl.NumberFormat("de-DE", { maximumFractionDigits: 1 });
 
 /** Einladungen, deren Frist abgelaufen ist: verfallen lassen und den Herausforderer informieren. */
@@ -73,33 +76,47 @@ function outcomeFor(
     : { title: `${challenge.title} ist beendet`, text: `${goal} knapp verfehlt` };
 }
 
-/** Beendete Challenges: Ergebnis einmal je Teilnehmer in der App melden. */
+/**
+ * Läuft noch ein Training, das für die Challenge zählt (z. B. über Mitternacht am letzten Tag)?
+ * Vergessene Trainings halten das Ergebnis nicht auf.
+ */
+async function hasRunningWorkout(challenge: StoredChallenge, now: Date) {
+  if (challenge.metric === "manual") return false;
+  const running = await WorkoutLogModel.exists({
+    athleteId: { $in: challenge.participantIds },
+    status: "in_progress",
+    date: { $gte: challenge.startDate, $lte: challenge.endDate },
+    startedAt: { $gt: new Date(now.getTime() - RUNNING_WORKOUT_GRACE_MS) },
+  });
+  return running !== null;
+}
+
+/**
+ * Beendete Challenges: Ergebnis festschreiben und einmal je Teilnehmer in der App melden. Schon
+ * gemeldete ohne Ergebnis (vor Version 3.6 beendet) werden nur festgeschrieben.
+ */
 async function reportResults(now: Date) {
   const today = todayIsoDate(now);
   const challenges = await ChallengeModel.find({
-    resultNotifiedAt: null,
-    $or: [{ endDate: { $lt: today } }, { endedEarly: true }],
+    $and: [
+      { $or: [{ resultNotifiedAt: null }, { result: null }] },
+      { $or: [{ endDate: { $lt: today } }, { endedEarly: true }] },
+    ],
+    // Abgelehnte und verfallene Duelle haben kein Ergebnis.
+    "invite.status": { $nin: ["pending", "declined", "expired"] },
   }).lean<StoredChallenge[]>();
 
-  for (const challenge of challenges) {
+  for (const ended of challenges) {
+    if (!ended.resultNotifiedAt && (await hasRunningWorkout(ended, now))) continue;
+    const challenge = await freezeResult(ended, today);
+    if (!challenge.result || challenge.resultNotifiedAt) continue;
     const claimed = await ChallengeModel.updateOne(
       { _id: challenge._id, resultNotifiedAt: null },
       { $set: { resultNotifiedAt: now } },
     );
     if (claimed.modifiedCount === 0) continue;
-    // Abgelehnte und verfallene Duelle haben kein Ergebnis.
-    const duel = duelStateOf(challenge, today, now);
-    if (duel !== null && duel !== "finished") continue;
 
-    const data = await loadScoreData(challenge, today);
-    if (challenge.metric === "plan_adherence") {
-      // Ergebnis einfrieren: Ein späterer Planwechsel soll es nicht mehr verschieben.
-      await ChallengeModel.updateOne(
-        { _id: challenge._id },
-        { $set: { plannedSessions: Object.fromEntries(data.planned) } },
-      );
-    }
-    const { standings } = score(challenge, today, data);
+    const { standings } = challenge.result;
     const users = await usersOf(standings.map((s) => s.athleteId));
     const notifications: NewNotification[] = [];
 
