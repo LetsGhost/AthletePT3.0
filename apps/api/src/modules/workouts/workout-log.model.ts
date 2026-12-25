@@ -2,12 +2,14 @@ import {
   planTypes,
   setKinds,
   workoutStatuses,
+  type ChallengeWorkoutUpdate,
   type PlanType,
   type SetKind,
   type WorkoutStatus,
 } from "@athletept/shared";
 import { Schema, model, type Types } from "mongoose";
 
+import { writeSourceField, type StoredWriteSource } from "../api-keys/write-source";
 import type { StoredSet } from "../plans/plan-content.model";
 
 /**
@@ -25,14 +27,19 @@ export interface StoredWorkoutSet {
 
 export interface StoredWorkoutExercise {
   _id: Types.ObjectId;
-  /** Beide `null` bei Übungen, die der Athlet nur für dieses Training hinzugefügt hat. */
+  /** `null` bei Übungen, die der Athlet nur für dieses Training hinzugefügt hat. */
   planExerciseId: Types.ObjectId | null;
+  /** `null` bei frei eingetragenen Übungen. */
   exerciseId: Types.ObjectId | null;
   exerciseName: string;
   restSeconds: number | null;
   planNotes: string | null;
   targets: StoredSet[];
   skipped: boolean;
+  /** An anderem Gerät/Gym trainiert. Fehlt bei älteren Protokollen (= `false`). */
+  deviating?: boolean;
+  /** `false`: von Statistik und Challenges ausgenommen. Fehlt bei älteren Protokollen (= `true`). */
+  counted?: boolean;
   notes: string | null;
   sets: StoredWorkoutSet[];
 }
@@ -50,6 +57,10 @@ export interface StoredExerciseStats {
   maxReps: number | null;
   maxDurationSeconds: number | null;
   setCount: number;
+  bestSetWeightKg: number | null;
+  bestSetReps: number | null;
+  deviating: boolean;
+  notes: string | null;
 }
 
 export interface StoredWorkoutLog {
@@ -71,6 +82,12 @@ export interface StoredWorkoutLog {
   stats: StoredExerciseStats[];
   /** Stand der Berechnung von `stats` (siehe `WORKOUT_STATS_VERSION`), `null` = noch nie. */
   statsVersion: number | null;
+  /**
+   * Wirkung auf Challenges beim Abschließen, für den Rückblick im Verlauf. Lässt sich später nicht
+   * mehr berechnen (Stand der anderen Teilnehmer). Fehlt bei älteren Protokollen.
+   */
+  challengeUpdates?: ChallengeWorkoutUpdate[] | null;
+  lastWriteVia?: StoredWriteSource | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -109,6 +126,8 @@ const exerciseSchema = new Schema({
   planNotes: nullableString,
   targets: { type: [targetSchema], default: [] },
   skipped: { type: Boolean, default: false },
+  deviating: { type: Boolean, default: false },
+  counted: { type: Boolean, default: true },
   notes: nullableString,
   sets: { type: [setSchema], default: [] },
 });
@@ -123,6 +142,10 @@ const exerciseStatsSchema = new Schema(
     maxReps: nullableNumber,
     maxDurationSeconds: nullableNumber,
     setCount: { type: Number, required: true },
+    bestSetWeightKg: nullableNumber,
+    bestSetReps: nullableNumber,
+    deviating: { type: Boolean, default: false },
+    notes: nullableString,
   },
   { _id: false },
 );
@@ -146,6 +169,9 @@ const workoutLogSchema = new Schema(
     completedAt: { type: Date, default: null },
     stats: { type: [exerciseStatsSchema], default: [] },
     statsVersion: nullableNumber,
+    // Ohne Default: Mongoose würde sonst ein leeres Array anlegen.
+    challengeUpdates: { type: [Schema.Types.Mixed], default: undefined },
+    ...writeSourceField,
   },
   { timestamps: true },
 );

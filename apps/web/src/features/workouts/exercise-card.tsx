@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { inputClasses } from "@/components/ui/input-classes";
 import { TextareaField } from "@/components/ui/textarea-field";
 import { formatRest, formatSetGroup, formatTarget, groupSets } from "@/features/plans/format";
+import { Switch } from "@/features/settings/settings-parts";
 import { cn } from "@/lib/cn";
 import { formatNumber } from "@/lib/format";
 
@@ -16,7 +17,10 @@ import {
   type DraftExercise,
   type DraftSet,
 } from "./draft";
+import { DeviatingBadge } from "./deviating-badge";
 import { formatPerformedSets, formatWeekdayDate } from "./format";
+import { RepsWheelField } from "./reps-wheel";
+import { UncountedBadge } from "./uncounted-badge";
 
 const rowGrid = "grid grid-cols-[2rem_minmax(0,1fr)_4.25rem_3.75rem_2.75rem] items-center gap-2";
 
@@ -112,20 +116,34 @@ function SetRow({
         placeholder="kg"
         onChange={(e) => onChange({ ...set, weight: e.target.value })}
       />
-      <input
-        type="text"
-        inputMode="numeric"
-        autoComplete="off"
-        aria-label={`${exerciseName}, ${label.name}: ${timed ? "Dauer in Sekunden" : "Wiederholungen"}`}
-        aria-invalid={amountError ? true : undefined}
-        title={amountError}
-        className={cn(inputClasses, "px-2 text-center tabular-nums")}
-        value={timed ? set.duration : set.reps}
-        placeholder={timed ? "s" : "Wdh."}
-        onChange={(e) =>
-          onChange(timed ? { ...set, duration: e.target.value } : { ...set, reps: e.target.value })
-        }
-      />
+      {timed ? (
+        <input
+          type="text"
+          inputMode="numeric"
+          autoComplete="off"
+          aria-label={`${exerciseName}, ${label.name}: Dauer in Sekunden`}
+          aria-invalid={amountError ? true : undefined}
+          title={amountError}
+          className={cn(inputClasses, "px-2 text-center tabular-nums")}
+          value={set.duration}
+          placeholder="s"
+          onChange={(e) => onChange({ ...set, duration: e.target.value })}
+        />
+      ) : (
+        <RepsWheelField
+          type="text"
+          inputMode="numeric"
+          autoComplete="off"
+          aria-label={`${exerciseName}, ${label.name}: Wiederholungen`}
+          aria-invalid={amountError ? true : undefined}
+          title={amountError}
+          className={cn(inputClasses, "px-2 text-center tabular-nums")}
+          value={set.reps}
+          fallback={target?.repsMax ?? target?.repsMin ?? 8}
+          placeholder="Wdh."
+          onValueChange={(reps) => onChange({ ...set, reps })}
+        />
+      )}
       <label
         className={cn(
           "flex size-11 cursor-pointer items-center justify-center rounded-card border",
@@ -148,6 +166,41 @@ function SetRow({
         </p>
       )}
     </li>
+  );
+}
+
+interface DeviatingFieldsProps {
+  exerciseName: string;
+  draft: DraftExercise;
+  switchId: string;
+  onChange: (draft: DraftExercise) => void;
+}
+
+/** Schalter „Abweichend“ und Notiz zur Übung; die Notiz dient auch als Begründung. */
+function DeviatingFields({ exerciseName, draft, switchId, onChange }: DeviatingFieldsProps) {
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex items-center gap-3">
+        <Switch
+          checked={draft.deviating}
+          labelledBy={switchId}
+          onChange={(deviating) => onChange({ ...draft, deviating })}
+        />
+        <span id={switchId} className="text-muted text-sm font-medium">
+          Abweichend (anderes Gerät/Gym)
+        </span>
+      </div>
+      <TextareaField
+        label={`Notiz zu ${exerciseName}`}
+        rows={2}
+        maxLength={500}
+        placeholder={
+          draft.deviating ? "Was war anders? (optional)" : "z. B. Griff enger, Schulter ok"
+        }
+        value={draft.notes}
+        onChange={(e) => onChange({ ...draft, notes: e.target.value })}
+      />
+    </div>
   );
 }
 
@@ -177,7 +230,9 @@ export function ExerciseCard({
   const id = useId();
   const nameId = `${id}-name`;
   const bodyId = `${id}-body`;
-  const [noteOpen, setNoteOpen] = useState(draft.notes !== "");
+  const deviatingId = `${id}-deviating`;
+  const countedId = `${id}-counted`;
+  const [noteOpen, setNoteOpen] = useState(draft.notes !== "" || draft.deviating);
   const timed = exercise.targets.some((t) => t.durationSeconds !== null);
   const complete = isExerciseComplete(draft);
   const done = draft.sets.filter((s) => s.done).length;
@@ -214,8 +269,12 @@ export function ExerciseCard({
             {index + 1}
           </span>
           <span className="min-w-0 flex-1">
-            <span id={nameId} className="block font-medium">
-              {exercise.exerciseName}
+            <span className="flex flex-wrap items-center gap-1.5">
+              <span id={nameId} className="font-medium">
+                {exercise.exerciseName}
+              </span>
+              {draft.deviating && !draft.skipped && <DeviatingBadge />}
+              {exercise.exerciseId && !exercise.counted && <UncountedBadge />}
             </span>
             {chips.length > 0 && (
               <span className="mt-1.5 flex flex-wrap gap-1.5">
@@ -269,6 +328,11 @@ export function ExerciseCard({
                   <span>
                     Letztes Mal ({formatWeekdayDate(exercise.previous.date)}):{" "}
                     <span className="text-text">{formatPerformedSets(exercise.previous.sets)}</span>
+                    {draft.deviating && (
+                      <span className="block text-xs italic">
+                        Werte vom letzten normalen Training – evtl. nicht vergleichbar
+                      </span>
+                    )}
                   </span>
                 </p>
               )}
@@ -277,7 +341,8 @@ export function ExerciseCard({
           )}
 
           {draft.sets.length > 0 && (
-            <div>
+            // Nicht markierbar: Langes Drücken knapp neben dem Wdh.-Feld soll keinen Text auswählen.
+            <div className="select-none">
               <div aria-hidden="true" className={cn(rowGrid, "text-muted px-2 pb-1 text-xs")}>
                 <span className="text-center">Satz</span>
                 <span>Vorgabe</span>
@@ -307,14 +372,27 @@ export function ExerciseCard({
             </div>
           )}
 
+          {draft.custom && exercise.exerciseId && (
+            <div className="flex items-center gap-3">
+              <Switch
+                checked={exercise.counted}
+                labelledBy={countedId}
+                onChange={(counted) =>
+                  onChange({ ...draft, custom: { ...draft.custom!, counted } })
+                }
+              />
+              <span id={countedId} className="text-muted text-sm font-medium">
+                Für Fortschritt und Challenges zählen
+              </span>
+            </div>
+          )}
+
           {noteOpen && (
-            <TextareaField
-              label={`Notiz zu ${exercise.exerciseName}`}
-              rows={2}
-              maxLength={500}
-              placeholder="z. B. Griff enger, Schulter ok"
-              value={draft.notes}
-              onChange={(e) => onChange({ ...draft, notes: e.target.value })}
+            <DeviatingFields
+              exerciseName={exercise.exerciseName}
+              draft={draft}
+              switchId={deviatingId}
+              onChange={onChange}
             />
           )}
 

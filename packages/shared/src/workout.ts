@@ -1,7 +1,10 @@
 import { z } from "zod";
 
+import { writeSourceSchema } from "./api-key";
+import { challengeWorkoutUpdateSchema } from "./challenge";
 import { isoWeekSchema } from "./calendar";
 import { isoDateSchema, objectIdSchema, paginationQuerySchema } from "./common";
+import { exerciseSchema } from "./exercise";
 import { MAX_EXERCISE_SETS, planSetOutputSchema, planTypeSchema, setKindSchema } from "./plan";
 import { newRecordSchema } from "./stats";
 
@@ -60,8 +63,19 @@ export const customWorkoutTargetSchema = z.object({
   rir: nullableNumber(number().int().min(0).max(10)),
 });
 
-/** Name, Pause und Vorgabe einer Übung, die nur für dieses Training hinzugefügt wurde. */
+/**
+ * Übung, die nur für dieses Training hinzugefügt wurde: aus dem Katalog (`exerciseId`) oder frei.
+ * Fehlen `exerciseId` oder `counted`, bleibt der gespeicherte Wert (ältere App-Versionen kennen sie
+ * nicht).
+ */
 export const customWorkoutExerciseSchema = z.object({
+  /**
+   * Übung im Katalog, den Namen setzt dann der Server. Sieht der Athlet sie nicht (mehr), wird sie
+   * als freie Übung mit `name` gespeichert, damit das Training nicht verloren geht.
+   */
+  exerciseId: objectIdSchema.nullish(),
+  /** Zählt für Fortschritt, „Letztes Mal“ und Challenges. Freie Übungen zählen nie. */
+  counted: z.boolean().optional(),
   name: z.string().trim().min(2, "Mindestens 2 Zeichen").max(80, "Höchstens 80 Zeichen"),
   restSeconds: nullableNumber(
     number()
@@ -82,6 +96,8 @@ export const workoutExerciseInputSchema = z.object({
    */
   custom: customWorkoutExerciseSchema.optional(),
   skipped: z.boolean().default(false),
+  /** An anderem Gerät/Gym trainiert: zählt mit, wird markiert und nicht als „Letztes Mal“ gezeigt. */
+  deviating: z.boolean().default(false),
   notes: nullableText(500),
   sets: z
     .array(workoutSetInputSchema)
@@ -125,19 +141,42 @@ export const workoutSetSchema = z.object({
   done: z.boolean(),
 });
 
-/** Zuletzt geschaffte Sätze einer Übung (aus dem letzten abgeschlossenen Protokoll). */
+/** Zuletzt geschaffte Sätze einer Übung (letztes abgeschlossenes Protokoll, ohne abweichende). */
 export const previousPerformanceSchema = z.object({
   date: z.string(),
   sets: z.array(workoutSetSchema),
 });
 
+/** So viele zurückliegende Einheiten zeigt das Protokoll einer Übung im Plan-Editor. */
+export const EXERCISE_LOG_LIMIT = 4;
+
+/** Eine Einheit im Protokoll einer Übung: Vorgabe beim Start, geschaffte Sätze, Notiz. */
+export const exerciseLogEntrySchema = z.object({
+  logId: objectIdSchema,
+  date: z.string(),
+  targets: z.array(planSetOutputSchema),
+  sets: z.array(workoutSetSchema),
+  deviating: z.boolean(),
+  notes: z.string().nullable(),
+});
+
+export const exerciseLogResponseSchema = z.object({
+  /** Neueste zuerst. */
+  items: z.array(exerciseLogEntrySchema),
+});
+
 export const workoutExerciseSchema = z.object({
   id: objectIdSchema,
-  /** Vom Athleten nur für dieses Training hinzugefügt, ohne Plan- und Katalogeintrag. */
+  /** Vom Athleten nur für dieses Training hinzugefügt, ohne Planeintrag. */
   custom: z.boolean(),
+  /**
+   * `false`: Der Athlet hat die spontane Übung von Fortschritt, „Letztes Mal“ und Challenges
+   * ausgenommen. Übungen ohne `exerciseId` zählen unabhängig davon nie.
+   */
+  counted: z.boolean(),
   /** Übungseintrag im Plan, nach dem trainiert wurde; `null` bei spontanen Übungen. */
   planExerciseId: objectIdSchema.nullable(),
-  /** Übung im Katalog; `null` bei spontanen Übungen (zählen nicht in die Übungsanalyse). */
+  /** Übung im Katalog; `null` bei frei eingetragenen Übungen (zählen nicht in die Übungsanalyse). */
   exerciseId: objectIdSchema.nullable(),
   exerciseName: z.string(),
   restSeconds: z.number().nullable(),
@@ -146,9 +185,38 @@ export const workoutExerciseSchema = z.object({
   /** Vorgabe aus dem Plan beim Start. Satz i gehört zu `targets[i]`, zusätzliche Sätze haben keine. */
   targets: z.array(planSetOutputSchema),
   skipped: z.boolean(),
+  /** An anderem Gerät/Gym trainiert (siehe `workoutExerciseInputSchema`). */
+  deviating: z.boolean(),
   notes: z.string().nullable(),
   sets: z.array(workoutSetSchema),
   previous: previousPerformanceSchema.nullable(),
+});
+
+export const exerciseOptionsQuerySchema = z.object({
+  /** Ohne Suchbegriff kommen Vorschläge: Übungen aus dem Plan und zuletzt trainierte. */
+  search: z.string().trim().max(80).optional(),
+});
+
+/** Übung zur Auswahl beim spontanen Hinzufügen, mit allem zum Wiedererkennen und Vorbefüllen. */
+export const exerciseOptionSchema = exerciseSchema
+  .pick({ id: true, name: true, scope: true, primaryMuscles: true, secondaryMuscles: true })
+  .extend({
+    /** Vorgabe aus dem aktiven Plan (bevorzugt von einem anderen Tag), `null`: nicht im Plan. */
+    plan: z
+      .object({
+        /** Alle Tage des Plans mit dieser Übung. */
+        dayNames: z.array(z.string()),
+        restSeconds: z.number().nullable(),
+        targets: z.array(planSetOutputSchema),
+      })
+      .nullable(),
+    /** Letztes abgeschlossenes Training mit dieser Übung, auch abweichende. */
+    lastDate: z.string().nullable(),
+    previous: previousPerformanceSchema.nullable(),
+  });
+
+export const exerciseOptionsResponseSchema = z.object({
+  items: z.array(exerciseOptionSchema),
 });
 
 export const workoutLogSchema = z.object({
@@ -172,6 +240,7 @@ export const workoutLogSchema = z.object({
   editableUntil: z.string().nullable(),
   /** Der angemeldete Nutzer darf das Protokoll jetzt ändern. */
   editable: z.boolean(),
+  lastWriteVia: writeSourceSchema,
   createdAt: z.string(),
   updatedAt: z.string(),
 });
@@ -184,6 +253,8 @@ export const completeWorkoutResponseSchema = workoutLogSchema.extend({
   newRecords: z.array(newRecordSchema),
   /** Durchschnittliche Dauer der letzten früheren Trainings in Minuten, `null` ohne solche. */
   averageDurationMinutes: z.number().int().nullable(),
+  /** Laufende Challenges, in denen das Training zählt, und offene freie Vorgaben von heute. */
+  challenges: z.array(challengeWorkoutUpdateSchema),
 });
 
 export const workoutLogSummarySchema = z.object({
@@ -199,6 +270,7 @@ export const workoutLogSummarySchema = z.object({
   exerciseCount: z.number().int(),
   doneSetCount: z.number().int(),
   completedAt: z.string().nullable(),
+  lastWriteVia: writeSourceSchema,
 });
 
 export const workoutLogListQuerySchema = paginationQuerySchema;
@@ -269,7 +341,11 @@ export type StartWorkoutRequest = z.input<typeof startWorkoutRequestSchema>;
 export type SkipWorkoutRequest = z.input<typeof skipWorkoutRequestSchema>;
 export type WorkoutSet = z.infer<typeof workoutSetSchema>;
 export type PreviousPerformance = z.infer<typeof previousPerformanceSchema>;
+export type ExerciseLogEntry = z.infer<typeof exerciseLogEntrySchema>;
+export type ExerciseLogResponse = z.infer<typeof exerciseLogResponseSchema>;
 export type WorkoutExercise = z.infer<typeof workoutExerciseSchema>;
+export type ExerciseOption = z.infer<typeof exerciseOptionSchema>;
+export type ExerciseOptionsResponse = z.infer<typeof exerciseOptionsResponseSchema>;
 export type WorkoutLog = z.infer<typeof workoutLogSchema>;
 export type CompleteWorkoutResponse = z.infer<typeof completeWorkoutResponseSchema>;
 export type WorkoutLogSummary = z.infer<typeof workoutLogSummarySchema>;

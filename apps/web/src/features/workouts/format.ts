@@ -1,7 +1,7 @@
 import { addDays, isoWeekday, type Weekday, type WorkoutSet } from "@athletept/shared";
 
 import { formatDuration } from "@/features/plans/format";
-import { formatNumber } from "@/lib/format";
+import { formatNumber, parseIsoDate } from "@/lib/format";
 
 const shortDate = new Intl.DateTimeFormat("de-DE", { day: "numeric", month: "short" });
 const weekdayDate = new Intl.DateTimeFormat("de-DE", {
@@ -21,30 +21,43 @@ const dayMonth = new Intl.DateTimeFormat("de-DE", {
   month: "long",
 });
 
-function toLocal(date: string) {
-  const [year, month, day] = date.split("-").map(Number);
-  return new Date(year!, month! - 1, day!);
+const numericDate = new Intl.DateTimeFormat("de-DE", { day: "2-digit", month: "2-digit" });
+const numericDateWithYear = new Intl.DateTimeFormat("de-DE", {
+  day: "2-digit",
+  month: "2-digit",
+  year: "numeric",
+});
+
+/** „13.10.“, in anderen Jahren „13.10.2025“. */
+export function formatShortDate(date: string, today = new Date()) {
+  const parsed = parseIsoDate(date);
+  const sameYear = parsed.getFullYear() === today.getFullYear();
+  return (sameYear ? numericDate : numericDateWithYear).format(parsed);
 }
 
 /** „Di., 13. Okt.“ */
 export function formatWeekdayDate(date: string) {
-  return weekdayDate.format(toLocal(date));
+  return weekdayDate.format(parseIsoDate(date));
 }
 
 /** „Dienstag, 13. Oktober 2026“ */
 export function formatLongDate(date: string) {
-  return longDate.format(toLocal(date));
+  return longDate.format(parseIsoDate(date));
 }
 
 /** „Dienstag, 13. Oktober“ */
 export function formatDayMonth(date: string) {
-  return dayMonth.format(toLocal(date));
+  return dayMonth.format(parseIsoDate(date));
 }
 
-/** „KW 42 · 12.–18. Okt.“ */
+/** „12. Okt. – 18. Okt.“ */
+export function formatWeekRange(startDate: string) {
+  return `${shortDate.format(parseIsoDate(startDate))} – ${shortDate.format(parseIsoDate(addDays(startDate, 6)))}`;
+}
+
+/** „KW 42 · 12. Okt. – 18. Okt.“ */
 export function formatWeek(week: string, startDate: string) {
-  const end = addDays(startDate, 6);
-  return `KW ${Number(week.slice(6))} · ${shortDate.format(toLocal(startDate))} – ${shortDate.format(toLocal(end))}`;
+  return `KW ${Number(week.slice(6))} · ${formatWeekRange(startDate)}`;
 }
 
 /** Datum eines Wochentags in der Woche ab `startDate` (Montag). */

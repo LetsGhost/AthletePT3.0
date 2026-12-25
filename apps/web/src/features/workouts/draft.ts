@@ -7,6 +7,8 @@ import {
   type WorkoutSet,
 } from "@athletept/shared";
 
+import { jsonStore } from "@/lib/json-store";
+
 import { decimalToText, parseDecimal } from "./format";
 
 /** Eingaben als Text, damit Zwischenstände wie „82,“ beim Tippen erhalten bleiben. */
@@ -22,6 +24,8 @@ export interface DraftExercise {
   /** Nur bei spontan hinzugefügten Übungen: Name, Pause und Vorgabe kommen aus dem Entwurf. */
   custom?: CustomWorkoutExercise;
   skipped: boolean;
+  /** An anderem Gerät/Gym trainiert. */
+  deviating: boolean;
   notes: string;
   sets: DraftSet[];
 }
@@ -46,9 +50,16 @@ export function draftFromLog(log: WorkoutLog): WorkoutDraft {
     exercises: log.exercises.map((x) => ({
       id: x.id,
       ...(x.custom && {
-        custom: { name: x.exerciseName, restSeconds: x.restSeconds, targets: x.targets },
+        custom: {
+          exerciseId: x.exerciseId,
+          counted: x.counted,
+          name: x.exerciseName,
+          restSeconds: x.restSeconds,
+          targets: x.targets,
+        },
       }),
       skipped: x.skipped,
+      deviating: x.deviating,
       notes: x.notes ?? "",
       sets: x.sets.map(toDraftSet),
     })),
@@ -87,18 +98,25 @@ function newObjectId() {
 }
 
 export interface NewCustomExercise {
+  /** Übung im Katalog, `null` bei freier Eingabe. */
+  exerciseId: string | null;
+  counted: boolean;
   name: string;
   setCount: number;
   reps: number | null;
+  durationSeconds: number | null;
   weightKg: number | null;
   restSeconds: number | null;
 }
 
-/** Spontane Übung nur für dieses Training, Sätze mit Wdh. und Gewicht vorbefüllt. */
+/** Spontane Übung nur für dieses Training, Sätze mit Wdh. bzw. Dauer und Gewicht vorbefüllt. */
 export function createCustomExercise({
+  exerciseId,
+  counted,
   name,
   setCount,
   reps,
+  durationSeconds,
   weightKg,
   restSeconds,
 }: NewCustomExercise): DraftExercise {
@@ -107,40 +125,52 @@ export function createCustomExercise({
     kind: "working" as const,
     repsMin: reps,
     repsMax: reps,
-    durationSeconds: null,
+    durationSeconds,
     weightKg,
     rir: null,
   };
   return {
     id: newObjectId(),
     custom: {
+      exerciseId,
+      counted,
       name: name.trim(),
       restSeconds,
       targets: Array.from({ length: setCount }, () => ({ ...target })),
     },
     skipped: false,
+    deviating: false,
     notes: "",
     sets: Array.from({ length: setCount }, () =>
-      toDraftSet({ weightKg, reps, durationSeconds: null, done: false }),
+      toDraftSet({ weightKg, reps, durationSeconds, done: false }),
     ),
   };
 }
 
-/** Spontane Übung so aufbereitet wie eine aus dem Plan, auch bevor der Server sie kennt. */
-export function customExerciseView(id: string, custom: CustomWorkoutExercise): WorkoutExercise {
+/**
+ * Spontane Übung so aufbereitet wie eine aus dem Plan, auch bevor der Server sie kennt. Kennt er
+ * sie (`saved`), kommen Verknüpfung, Name und „Letztes Mal“ von ihm.
+ */
+export function customExerciseView(
+  id: string,
+  custom: CustomWorkoutExercise,
+  saved?: WorkoutExercise,
+): WorkoutExercise {
   return {
     id,
     custom: true,
+    counted: custom.counted ?? saved?.counted ?? true,
     planExerciseId: null,
-    exerciseId: null,
-    exerciseName: custom.name,
+    exerciseId: saved ? saved.exerciseId : (custom.exerciseId ?? null),
+    exerciseName: saved?.exerciseName ?? custom.name,
     restSeconds: custom.restSeconds,
     planNotes: null,
     targets: custom.targets,
     skipped: false,
+    deviating: false,
     notes: null,
     sets: [],
-    previous: null,
+    previous: saved?.previous ?? null,
   };
 }
 
@@ -181,6 +211,7 @@ export function draftToRequest(
       id: exercise.id,
       ...(exercise.custom && { custom: exercise.custom }),
       skipped: exercise.skipped,
+      deviating: exercise.deviating,
       notes: exercise.notes,
       sets: exercise.sets.map((set, s) => {
         const weight = check(set.weight, { integer: false, max: 1000 });
@@ -231,30 +262,5 @@ interface StoredDraft {
   draft: WorkoutDraft;
 }
 
-const storageKey = (logId: string) => `athletept.workout.${logId}`;
-
 /** Lokaler Puffer für noch nicht gesendete Änderungen (z. B. ohne Netz im Studio). */
-export const draftStorage = {
-  read(logId: string): StoredDraft | null {
-    try {
-      const raw = localStorage.getItem(storageKey(logId));
-      return raw ? (JSON.parse(raw) as StoredDraft) : null;
-    } catch {
-      return null;
-    }
-  },
-  write(logId: string, value: StoredDraft) {
-    try {
-      localStorage.setItem(storageKey(logId), JSON.stringify(value));
-    } catch {
-      // Speicher voll oder gesperrt: dann bleibt nur der Server.
-    }
-  },
-  remove(logId: string) {
-    try {
-      localStorage.removeItem(storageKey(logId));
-    } catch {
-      // ignorieren
-    }
-  },
-};
+export const draftStorage = jsonStore<StoredDraft>("athletept.workout.");

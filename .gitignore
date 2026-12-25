@@ -6,8 +6,8 @@ logs/
 .env.*
 !.env.example
 *.local
-playwright-report/
 test-results/
+*.tsbuildinfo
 .DS_Store
 
 # Deployment: Vorlagen und Konfiguration ins Repo, Geheimnisse und Artefakte nicht
@@ -15,4 +15,8 @@ deploy/*.env
 !deploy/*.env.example
 deploy/certbot/
 deploy/sports-data/
+deploy/analytics-site/
 deploy/out/
+
+# Lokale Ausgaben von Tools
+brag-output/

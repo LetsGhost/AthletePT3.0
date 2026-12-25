@@ -12,6 +12,7 @@ import type { z } from "zod";
 
 import { withTransaction } from "../../lib/db";
 import { AppError, ConflictError, ForbiddenError, NotFoundError } from "../../lib/errors";
+import { writeSource } from "../api-keys/write-source";
 import type { AuthContext } from "../../types/express";
 import { getAccessibleAthlete, getAthleteOfCoach } from "../athletes/athlete-access";
 import { UserModel } from "../users/user.model";
@@ -56,7 +57,7 @@ function ownerOf(auth: AuthContext, catalog: Catalog): Owner {
   return GLOBAL;
 }
 
-function visibleFilter(catalog: Catalog) {
+export function visibleFilter(catalog: Catalog) {
   return {
     $or: [
       GLOBAL,
@@ -106,15 +107,22 @@ export async function listExercises(
   };
   if (query.equipment) match.equipment = query.equipment;
   if (query.category) match.category = query.category;
+  const { items, total } = await searchExercises(match, query);
+  return { items: items.map(toExerciseDto), total };
+}
 
+/** Durchsucht Name und Synonyme innerhalb von `filter`, ohne Suchbegriff alphabetisch. */
+export async function searchExercises(
+  filter: Record<string, unknown>,
+  { search, page, pageSize }: { search?: string | undefined; page: number; pageSize: number },
+) {
   // Relevanz: Name beginnt mit dem Suchbegriff, dann ein Wort im Namen, dann der Rest (Synonyme).
-  const key = exerciseSearchKey(query.search ?? "");
+  const key = exerciseSearchKey(search ?? "");
   const pipeline: PipelineStage[] = [];
   if (key) {
     const contains = new RegExp(escapeRegex(key));
-    conditions.push({ $or: [{ searchKey: contains }, { aliasKeys: contains }] });
     pipeline.push(
-      { $match: match },
+      { $match: { $and: [filter, { $or: [{ searchKey: contains }, { aliasKeys: contains }] }] } },
       {
         $addFields: {
           rank: {
@@ -135,11 +143,11 @@ export async function listExercises(
       { $sort: { rank: 1, searchKey: 1 } },
     );
   } else {
-    pipeline.push({ $match: match }, { $sort: { searchKey: 1 } });
+    pipeline.push({ $match: filter }, { $sort: { searchKey: 1 } });
   }
   pipeline.push({
     $facet: {
-      items: [{ $skip: (query.page - 1) * query.pageSize }, { $limit: query.pageSize }],
+      items: [{ $skip: (page - 1) * pageSize }, { $limit: pageSize }],
       total: [{ $count: "count" }],
     },
   });
@@ -148,10 +156,7 @@ export async function listExercises(
     items: ExerciseDocument[];
     total: { count: number }[];
   }>(pipeline);
-  return {
-    items: (result?.items ?? []).map(toExerciseDto),
-    total: result?.total[0]?.count ?? 0,
-  };
+  return { items: result?.items ?? [], total: result?.total[0]?.count ?? 0 };
 }
 
 export async function getExercise(auth: AuthContext, id: string) {
@@ -269,7 +274,12 @@ export async function createExercise(auth: AuthContext, input: CreateInput) {
   const owner = ownerOf(auth, catalog);
   const keys = searchFields(input.name, input.aliases);
   await assertAvailable(auth, catalog, owner, keys);
-  const exercise = await ExerciseModel.create({ ...input, ...keys, ...owner });
+  const exercise = await ExerciseModel.create({
+    ...input,
+    ...keys,
+    ...owner,
+    lastWriteVia: writeSource(auth),
+  });
   return toExerciseDto(exercise);
 }
 
@@ -284,7 +294,7 @@ export async function updateExercise(auth: AuthContext, id: string, input: Updat
   if (!exercise.archivedAt && changed) {
     await assertAvailable(auth, catalog, ownerOf(auth, catalog), keys, exercise._id);
   }
-  exercise.set({ ...input, ...keys });
+  exercise.set({ ...input, ...keys, lastWriteVia: writeSource(auth) });
   await exercise.save();
   return toExerciseDto(exercise);
 }
@@ -298,6 +308,7 @@ export async function archiveExercise(auth: AuthContext, id: string) {
   if (!exercise.archivedAt) {
     exercise.archivedAt = new Date();
     exercise.submittedAt = null;
+    exercise.set({ lastWriteVia: writeSource(auth) });
     await exercise.save();
   }
   return toExerciseDto(exercise);
@@ -309,6 +320,7 @@ export async function restoreExercise(auth: AuthContext, id: string) {
     const keys = { searchKey: exercise.searchKey, aliasKeys: [...exercise.aliasKeys] };
     await assertAvailable(auth, catalog, ownerOf(auth, catalog), keys, exercise._id);
     exercise.archivedAt = null;
+    exercise.set({ lastWriteVia: writeSource(auth) });
     await exercise.save();
   }
   return toExerciseDto(exercise);

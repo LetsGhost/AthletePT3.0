@@ -2,10 +2,12 @@ import type {
   ActivityResponse,
   AthletePermissions,
   AuthResponse,
+  ChallengeDetail,
   Exercise,
   ExerciseStatsDetail,
+  ExerciseLogResponse,
   ExerciseStatsListResponse,
-  ExerciseStatsSummary,
+  ExerciseStatsListItem,
   Plan,
   PlanExerciseInfo,
   PlanListResponse,
@@ -24,6 +26,17 @@ export const apiUrl = (path: string) => `http://localhost:3000/api/v1${path}`;
 
 /** Standard-Antworten, die Tests bei Bedarf mit `server.use` überschreiben. */
 export const server = setupServer(
+  http.get(apiUrl("/me/challenges"), () => HttpResponse.json({ items: [] })),
+  http.get(apiUrl("/me/notifications"), () => HttpResponse.json({ items: [], unreadCount: 0 })),
+  http.get(apiUrl("/me/challenges/discover"), () => HttpResponse.json({ items: [] })),
+  http.get(apiUrl("/me/badges"), () => HttpResponse.json({ items: [], earnedCount: 0 })),
+  http.get(apiUrl("/me/challenge-settings"), () => HttpResponse.json({ nickname: null })),
+  http.get(apiUrl("/admin/system-challenges"), () =>
+    HttpResponse.json({ items: [], activeParticipants: 0 }),
+  ),
+  http.get(apiUrl("/coach/challenges/duels"), () => HttpResponse.json({ items: [] })),
+  http.get(apiUrl("/coach/challenges"), () => HttpResponse.json({ items: [] })),
+  http.get(apiUrl("/athletes/:id/challenges"), () => HttpResponse.json({ items: [] })),
   http.get(apiUrl("/athletes/:id/plans"), () =>
     HttpResponse.json({ items: [] } satisfies PlanListResponse),
   ),
@@ -34,6 +47,7 @@ export const server = setupServer(
   http.get(apiUrl("/exercises/athlete-exercises"), () => HttpResponse.json({ items: [] })),
   http.get(apiUrl("/exercises/submissions"), () => HttpResponse.json({ items: [] })),
   http.get(apiUrl("/me/week"), () => HttpResponse.json(buildWeekView())),
+  http.get(apiUrl("/me/workout-logs/:id/exercise-options"), () => HttpResponse.json({ items: [] })),
   http.get(apiUrl("/me/permissions"), () =>
     HttpResponse.json({ ownPlan: false, ownWeek: false } satisfies AthletePermissions),
   ),
@@ -42,6 +56,9 @@ export const server = setupServer(
   ),
   http.get(apiUrl("/athletes/:id/activity"), () => HttpResponse.json(buildActivity())),
   http.get(apiUrl("/me/activity"), () => HttpResponse.json(buildActivity())),
+  http.get(apiUrl("/athletes/:id/exercises/:exerciseId/log"), () =>
+    HttpResponse.json({ items: [] } satisfies ExerciseLogResponse),
+  ),
   http.get(apiUrl("/athletes/:id/workout-logs"), () =>
     HttpResponse.json({ items: [], total: 0 } satisfies WorkoutLogListResponse),
   ),
@@ -77,6 +94,7 @@ export function buildExercise(overrides: Partial<Exercise> = {}): Exercise {
     archived: false,
     createdAt: "2026-10-01T00:00:00.000Z",
     updatedAt: "2026-10-01T00:00:00.000Z",
+    lastWriteVia: null,
     ...overrides,
   };
 }
@@ -166,6 +184,7 @@ export function buildPlan(overrides: Partial<Plan> = {}): Plan {
     archivedAt: null,
     createdAt: "2026-10-01T00:00:00.000Z",
     updatedAt: "2026-10-02T00:00:00.000Z",
+    lastWriteVia: null,
     ...overrides,
   };
 }
@@ -191,6 +210,7 @@ export function buildWorkoutLog(overrides: Partial<WorkoutLog> = {}): WorkoutLog
       {
         id: "6acd3920c0072ec254663e11",
         custom: false,
+        counted: true,
         planExerciseId: entry.id,
         exerciseId: entry.exerciseId,
         exerciseName: entry.exerciseName,
@@ -198,6 +218,7 @@ export function buildWorkoutLog(overrides: Partial<WorkoutLog> = {}): WorkoutLog
         planNotes: "Schulterblätter zusammen",
         targets: entry.sets,
         skipped: false,
+        deviating: false,
         notes: null,
         sets: entry.sets.map((set) => ({
           kind: set.kind,
@@ -221,6 +242,7 @@ export function buildWorkoutLog(overrides: Partial<WorkoutLog> = {}): WorkoutLog
     editable: true,
     createdAt: "2026-10-13T16:00:00.000Z",
     updatedAt: "2026-10-13T16:00:00.000Z",
+    lastWriteVia: null,
     ...overrides,
   };
 }
@@ -239,6 +261,7 @@ export function buildWorkoutSummary(overrides: Partial<WorkoutLogSummary> = {}):
     exerciseCount: 1,
     doneSetCount: 4,
     completedAt: "2026-10-12T18:00:00.000Z",
+    lastWriteVia: null,
     ...overrides,
   };
 }
@@ -263,8 +286,8 @@ export function buildWeekView(overrides: Partial<WeekView> = {}): WeekView {
 
 /** Bankdrücken: zwei Einheiten, geschätztes Maximum von 100 auf 105 kg. */
 export function buildExerciseStatsSummary(
-  overrides: Partial<ExerciseStatsSummary> = {},
-): ExerciseStatsSummary {
+  overrides: Partial<ExerciseStatsListItem> = {},
+): ExerciseStatsListItem {
   return {
     exerciseId: "6acd3920c0072ec254663c01",
     exerciseName: "Bankdrücken",
@@ -272,12 +295,29 @@ export function buildExerciseStatsSummary(
     sessionCount: 2,
     lastDate: "2026-10-12",
     best: {
-      estimated1rm: { value: 105, date: "2026-10-12", logId: "6acd3920c0072ec254663e02" },
-      topWeightKg: { value: 82.5, date: "2026-10-12", logId: "6acd3920c0072ec254663e02" },
-      maxReps: { value: 8, date: "2026-10-05", logId: "6acd3920c0072ec254663e01" },
+      estimated1rm: {
+        value: 105,
+        date: "2026-10-12",
+        logId: "6acd3920c0072ec254663e02",
+        deviating: false,
+      },
+      topWeightKg: {
+        value: 82.5,
+        date: "2026-10-12",
+        logId: "6acd3920c0072ec254663e02",
+        deviating: false,
+      },
+      maxReps: {
+        value: 8,
+        date: "2026-10-05",
+        logId: "6acd3920c0072ec254663e01",
+        deviating: false,
+      },
       maxDurationSeconds: null,
     },
     change: { from: 100, to: 105, fromDate: "2026-10-05", percent: 5 },
+    trend: [100, 105],
+    bodyGroup: "chest",
     ...overrides,
   };
 }
@@ -297,6 +337,10 @@ export function buildExerciseStatsDetail(
         maxReps: 8,
         maxDurationSeconds: null,
         setCount: 3,
+        bestSetWeightKg: 75,
+        bestSetReps: 8,
+        deviating: false,
+        notes: null,
       },
       {
         date: "2026-10-12",
@@ -307,6 +351,10 @@ export function buildExerciseStatsDetail(
         maxReps: 8,
         maxDurationSeconds: null,
         setCount: 3,
+        bestSetWeightKg: 80,
+        bestSetReps: 9,
+        deviating: false,
+        notes: null,
       },
     ],
     ...overrides,
@@ -359,6 +407,72 @@ export function buildActivity(overrides: Partial<ActivityResponse> = {}): Activi
     workoutCount: 4,
     totalMinutes: 185,
     averageMinutes: 62,
+    ...overrides,
+  };
+}
+
+/** Laufende Coach-Challenge (Rangliste, Volumen), heute Do., 15.10.: Max auf Platz 2 von 3. */
+export function buildChallenge(overrides: Partial<ChallengeDetail> = {}): ChallengeDetail {
+  const standings = [
+    {
+      athleteId: "6acd3920c0072ec254663a02",
+      name: "Lena S.",
+      score: 36_800,
+      rank: 1,
+      achieved: null,
+      isMe: false,
+      tier: null,
+    },
+    {
+      athleteId: "6acd3920c0072ec254663a01",
+      name: "Max Muster",
+      score: 31_400,
+      rank: 2,
+      achieved: null,
+      isMe: true,
+      tier: null,
+    },
+    {
+      athleteId: "6acd3920c0072ec254663a03",
+      name: "Tim K.",
+      score: 0,
+      rank: 3,
+      achieved: null,
+      isMe: false,
+      tier: null,
+    },
+  ];
+  return {
+    id: "6acd3920c0072ec254663c99",
+    kind: "coach",
+    metric: "volume",
+    scoring: "ranking",
+    title: "Team-Volumen Oktober",
+    description: null,
+    exerciseId: null,
+    exerciseName: null,
+    manualMode: null,
+    dailyTarget: null,
+    goalValue: null,
+    startDate: "2026-10-01",
+    endDate: "2026-10-31",
+    status: "running",
+    endedEarly: false,
+    today: "2026-10-15",
+    prize: "Gratis-Session",
+    ownerName: "Clara Coach",
+    participantCount: 3,
+    teamScore: 68_200,
+    achievedCount: 0,
+    leader: standings[0]!,
+    me: standings[1]!,
+    todayValue: null,
+    duel: null,
+    tiers: null,
+    joined: true,
+    standings,
+    entries: [],
+    daily: [],
     ...overrides,
   };
 }
