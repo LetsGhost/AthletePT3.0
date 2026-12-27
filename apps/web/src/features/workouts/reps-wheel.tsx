@@ -172,6 +172,7 @@ export function RepsWheelField({
           auf dem Eingabefeld, würde iOS beim Halten die Lupe zeigen und kurz die Tastatur öffnen. */}
       <span
         ref={fieldRef}
+        role="presentation"
         className="block touch-manipulation select-none [-webkit-touch-callout:none]"
         onPointerDown={(e) => {
           if (e.button !== 0) return;
