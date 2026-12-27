@@ -6,6 +6,7 @@ import { useSession } from "@/features/auth/session";
 import { NotificationBell } from "@/features/notifications/notification-bell";
 import { WhatsNew } from "@/features/whats-new/whats-new-dialog";
 import { cn } from "@/lib/cn";
+import { useKeyboardOpen } from "@/lib/use-keyboard-open";
 
 import { AccountMenu } from "./account-menu";
 import { Logo } from "./logo";
@@ -58,7 +59,8 @@ function TabLink({ item }: { item: NavItem }) {
 
 /**
  * Grundlayout für angemeldete Nutzer: Seitenleiste ab `lg`, darunter Kopfzeile und
- * Tab-Leiste am unteren Rand (Daumen-Reichweite am Handy).
+ * Tab-Leiste am unteren Rand (Daumen-Reichweite am Handy). Bei offener Bildschirmtastatur ist die
+ * Tab-Leiste ausgeblendet, sonst stünde sie je nach Gerät direkt über der Tastatur.
  */
 export function AppShell() {
   const role = useSession((state) => state.user?.role);
@@ -66,6 +68,7 @@ export function AppShell() {
   const mainRef = useRef<HTMLElement>(null);
   const { pathname } = useLocation();
   const wide = useMatches().some((match) => (match.handle as RouteHandle | undefined)?.wide);
+  const keyboardOpen = useKeyboardOpen();
   const previousPath = useRef(pathname);
 
   // Nach einem Seitenwechsel den Fokus auf den Inhalt setzen, damit Screenreader dort
@@ -79,7 +82,7 @@ export function AppShell() {
   }, [pathname]);
 
   return (
-    <div className="min-h-dvh lg:flex">
+    <div data-keyboard-open={keyboardOpen || undefined} className="min-h-dvh lg:flex">
       <a
         href="#main"
         className="bg-primary text-on-primary sr-only z-50 rounded-card px-4 py-2 focus:not-sr-only focus:fixed focus:top-2 focus:left-2"
@@ -124,7 +127,7 @@ export function AppShell() {
       {items.length > 1 && (
         <nav
           aria-label="Hauptnavigation"
-          className="bg-surface/90 fixed inset-x-0 bottom-0 z-30 flex gap-1 px-2 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur lg:hidden"
+          className="bg-surface/90 fixed inset-x-0 bottom-0 z-30 flex gap-1 px-2 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur in-data-keyboard-open:hidden lg:hidden"
         >
           {items.map((item) => (
             <TabLink key={item.to} item={item} />

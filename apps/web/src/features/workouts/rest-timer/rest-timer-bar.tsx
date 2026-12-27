@@ -18,6 +18,8 @@ export function RestTimerBar({ rest }: { rest: RestTimerControls }) {
     <div
       className={cn(
         "fixed inset-x-3 bottom-[calc(5.25rem+env(safe-area-inset-bottom))] z-20 flex flex-col gap-2 rounded-card p-3 pl-4 shadow-lg",
+        // Ohne Tab-Leiste (Tastatur offen, siehe AppShell) an den unteren Rand rücken.
+        "in-data-keyboard-open:bottom-3",
         "lg:inset-x-auto lg:right-8 lg:bottom-6 lg:w-96",
         "bg-primary text-on-primary",
       )}
