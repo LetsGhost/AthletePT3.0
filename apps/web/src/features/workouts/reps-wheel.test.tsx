@@ -89,6 +89,36 @@ describe("RepsWheelField", () => {
     expect(root).not.toHaveClass("selection-locked");
   });
 
+  it("Tippen auf die Hülle fokussiert das Feld, nach dem Gedrückthalten nicht", () => {
+    render(<Harness initial="8" />);
+    const input = screen.getByRole("textbox", { name: "Wdh" });
+    // Am Handy ist das Eingabefeld selbst nicht berührbar, der Klick trifft die Hülle.
+    const field = input.parentElement!;
+    fireEvent.click(field);
+    expect(input).toHaveFocus();
+
+    hold(field);
+    fireEvent.pointerUp(field);
+    fireEvent.click(field);
+    expect(input).not.toHaveFocus();
+    expect(screen.getByRole("spinbutton")).toHaveFocus();
+  });
+
+  it("unterdrückt die Lupe im fokussierten Feld und das Scrollen erst beim Ziehen", () => {
+    render(<Harness initial="8" />);
+    const input = screen.getByRole("textbox", { name: "Wdh" });
+    const field = input.parentElement!;
+    // fireEvent liefert false, wenn preventDefault aufgerufen wurde.
+    expect(fireEvent.touchStart(field)).toBe(true);
+    expect(fireEvent.touchMove(field)).toBe(true);
+
+    act(() => input.focus());
+    expect(fireEvent.touchStart(field)).toBe(false);
+
+    hold(field);
+    expect(fireEvent.touchMove(field)).toBe(false);
+  });
+
   it("entfernt beim Öffnen eine schon entstandene Markierung", () => {
     render(
       <>
