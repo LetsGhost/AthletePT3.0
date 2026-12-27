@@ -17,7 +17,8 @@ const NON_TEXT_INPUTS = new Set([
   "submit",
 ]);
 
-function isTextField(element: Element | null) {
+/** Felder, die am Handy die Bildschirmtastatur öffnen. */
+export function isTextField(element: Element | null) {
   return (
     element instanceof HTMLTextAreaElement ||
     (element instanceof HTMLInputElement && !NON_TEXT_INPUTS.has(element.type))
