@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useKeyboardOpen } from "@/lib/use-keyboard-open";
 
-const viewport = Object.assign(new EventTarget(), { height: 800, scale: 1 });
+const viewport = Object.assign(new EventTarget(), { height: 800, scale: 1, offsetTop: 0 });
 
 function resize(height: number, scale = 1) {
   act(() => {
@@ -30,11 +30,13 @@ describe("useKeyboardOpen", () => {
     vi.stubGlobal("visualViewport", viewport);
     viewport.height = 800;
     viewport.scale = 1;
+    viewport.offsetTop = 0;
     render(<Probe />);
   });
   afterEach(() => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 
   const focus = (label: string) => act(() => screen.getByLabelText(label).focus());
@@ -45,9 +47,28 @@ describe("useKeyboardOpen", () => {
     expect(status()).toBe("zu");
     resize(480);
     expect(status()).toBe("offen");
+    expect(document.documentElement).toHaveAttribute("data-keyboard-open");
     // Android: Zurück-Taste schließt die Tastatur, der Fokus bleibt im Feld.
     resize(800);
     expect(status()).toBe("zu");
+    expect(document.documentElement).not.toHaveAttribute("data-keyboard-open");
+  });
+
+  it("meldet als CSS-Variable, wie viel die Tastatur verdeckt", () => {
+    vi.spyOn(document.documentElement, "clientHeight", "get").mockReturnValue(800);
+    focus("Gewicht");
+    resize(480);
+    const { style } = document.documentElement;
+    expect(style.getPropertyValue("--keyboard-height")).toBe("320px");
+    expect(style.getPropertyValue("--keyboard-inset")).toBe("320px");
+    // Safari: Der sichtbare Ausschnitt rutscht nach unten.
+    act(() => {
+      viewport.offsetTop = 120;
+      viewport.dispatchEvent(new Event("scroll"));
+    });
+    expect(style.getPropertyValue("--keyboard-inset")).toBe("200px");
+    resize(800);
+    expect(style.getPropertyValue("--keyboard-height")).toBe("");
   });
 
   it("bleibt beim Wechsel zwischen Feldern offen", () => {

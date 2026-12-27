@@ -2,9 +2,9 @@ import { SkipForward, X } from "lucide-react";
 import { useRef } from "react";
 
 import { cn } from "@/lib/cn";
+import { useKeepFieldVisible } from "@/lib/use-keep-field-visible";
 
 import { formatClock } from "../format";
-import { useKeepFieldVisible } from "./use-keep-field-visible";
 import type { RestTimerControls } from "./use-rest-timer";
 
 const controlClasses =
@@ -14,7 +14,7 @@ const controlClasses =
 export function RestTimerBar({ rest }: { rest: RestTimerControls }) {
   const { timer, remaining, finished, adjust, stop } = rest;
   const barRef = useRef<HTMLDivElement>(null);
-  useKeepFieldVisible(barRef, timer !== null);
+  useKeepFieldVisible(timer !== null, barRef);
   if (!timer) return null;
   const percent = finished ? 0 : (remaining / timer.total) * 100;
 
@@ -23,8 +23,8 @@ export function RestTimerBar({ rest }: { rest: RestTimerControls }) {
       ref={barRef}
       className={cn(
         "fixed inset-x-3 bottom-[calc(5.25rem+env(safe-area-inset-bottom))] z-20 flex flex-col gap-2 rounded-card p-3 pl-4 shadow-lg",
-        // Ohne Tab-Leiste (Tastatur offen, siehe AppShell) an den unteren Rand rücken.
-        "in-data-keyboard-open:bottom-3",
+        // Ohne Tab-Leiste (Tastatur offen, siehe AppShell) direkt über die Tastatur rücken.
+        "in-data-keyboard-open:bottom-[calc(0.75rem+var(--keyboard-inset))]",
         "lg:inset-x-auto lg:right-8 lg:bottom-6 lg:w-96",
         "bg-primary text-on-primary",
       )}

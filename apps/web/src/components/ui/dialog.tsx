@@ -10,13 +10,16 @@ interface DialogProps {
   children: ReactNode;
 }
 
-/** Modaler Dialog mit Fokusfalle, Escape und Schließen-Button (Radix Dialog). */
+/**
+ * Modaler Dialog mit Fokusfalle, Escape und Schließen-Button (Radix Dialog). Bei offener
+ * Bildschirmtastatur bleibt er vollständig darüber (Variablen siehe `useKeyboardOpen`).
+ */
 export function Dialog({ open, onOpenChange, title, description, children }: DialogProps) {
   return (
     <RadixDialog.Root open={open} onOpenChange={onOpenChange}>
       <RadixDialog.Portal>
         <RadixDialog.Overlay className="bg-overlay fixed inset-0 z-40 backdrop-blur-sm" />
-        <RadixDialog.Content className="bg-surface fixed inset-x-0 bottom-0 z-50 max-h-[90dvh] overflow-y-auto rounded-t-tile p-6 shadow-xl sm:inset-auto sm:top-1/2 sm:left-1/2 sm:w-[calc(100%-2rem)] sm:max-w-lg sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-tile">
+        <RadixDialog.Content className="bg-surface fixed inset-x-0 bottom-[var(--keyboard-inset,0px)] z-50 max-h-[min(90dvh,calc(100dvh-var(--keyboard-height,0px)-1rem))] overflow-y-auto rounded-t-tile p-6 shadow-xl sm:inset-auto sm:top-[calc(50%-var(--keyboard-inset,0px)/2)] sm:left-1/2 sm:w-[calc(100%-2rem)] sm:max-w-lg sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-tile">
           <div className="mb-4 flex items-start justify-between gap-4">
             <div>
               <RadixDialog.Title className="text-lg font-semibold">{title}</RadixDialog.Title>

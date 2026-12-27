@@ -6,6 +6,7 @@ import { useSession } from "@/features/auth/session";
 import { NotificationBell } from "@/features/notifications/notification-bell";
 import { WhatsNew } from "@/features/whats-new/whats-new-dialog";
 import { cn } from "@/lib/cn";
+import { useKeepFieldVisible } from "@/lib/use-keep-field-visible";
 import { useKeyboardOpen } from "@/lib/use-keyboard-open";
 
 import { AccountMenu } from "./account-menu";
@@ -68,7 +69,7 @@ export function AppShell() {
   const mainRef = useRef<HTMLElement>(null);
   const { pathname } = useLocation();
   const wide = useMatches().some((match) => (match.handle as RouteHandle | undefined)?.wide);
-  const keyboardOpen = useKeyboardOpen();
+  useKeepFieldVisible(useKeyboardOpen());
   const previousPath = useRef(pathname);
 
   // Nach einem Seitenwechsel den Fokus auf den Inhalt setzen, damit Screenreader dort
@@ -82,7 +83,7 @@ export function AppShell() {
   }, [pathname]);
 
   return (
-    <div data-keyboard-open={keyboardOpen || undefined} className="min-h-dvh lg:flex">
+    <div className="min-h-dvh lg:flex">
       <a
         href="#main"
         className="bg-primary text-on-primary sr-only z-50 rounded-card px-4 py-2 focus:not-sr-only focus:fixed focus:top-2 focus:left-2"
@@ -118,6 +119,8 @@ export function AppShell() {
             "mx-auto w-full flex-1 px-4 pt-4 pb-8 outline-none lg:px-8 lg:pt-8",
             wide ? "max-w-7xl" : "max-w-5xl",
             items.length > 1 && "pb-28 lg:pb-8",
+            // Platz, um auch Felder am Seitenende über die Tastatur scrollen zu können.
+            "in-data-keyboard-open:pb-[calc(7rem+var(--keyboard-height))]",
           )}
         >
           <Outlet />
