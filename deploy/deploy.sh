@@ -6,6 +6,8 @@
 # athletept-<dienst>:latest setzen, Container neu starten, auf den Docker-Healthcheck warten.
 # Wird er nicht "healthy", startet das Skript automatisch wieder das vorherige Image.
 # Wurde web ausgerollt, startet es danach den nginx-Proxy (athletept3-proxy) neu.
+# Läuft danach alles, löscht es alle Images ohne Tag auf dem Server (docker image prune). Tags wie
+# "previous" (Rollback) bleiben. Nach Fehler oder Rollback wird nichts gelöscht.
 #
 # Aufruf:
 #   ./deploy.sh --name api                       # athletept-api:latest ausrollen
@@ -37,7 +39,7 @@ while [[ $# -gt 0 ]]; do
     --name) names+=("${2:?--name braucht einen Wert (api oder web)}"); shift ;;
     --load) archive="${2:?--load braucht einen Dateipfad}"; shift ;;
     --timeout) timeout="${2:?--timeout braucht einen Wert}"; shift ;;
-    -h | --help) sed -n '2,20p' "$script_dir/$(basename "$0")" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h | --help) sed -n '2,22p' "$script_dir/$(basename "$0")" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) fail "Unbekanntes Argument: $1 (siehe --help)" ;;
   esac
   shift
@@ -161,6 +163,7 @@ done
 # Nach einem neuen Web-Container den Proxy (docker-compose.proxy.yml) neu starten, damit er
 # sicher keine alten Verbindungen oder Antworten zum vorherigen Container mehr hält.
 proxy_container="athletept3-proxy"
+all_running=true
 if [[ " ${deployed[*]} " == *" web "* ]]; then
   if docker inspect "$proxy_container" > /dev/null 2>&1; then
     step "proxy: starte $proxy_container neu"
@@ -169,9 +172,24 @@ if [[ " ${deployed[*]} " == *" web "* ]]; then
       printf '\033[32m  %s läuft wieder.\033[0m\n' "$proxy_container"
     else
       warn "$proxy_container läuft nach dem Neustart nicht. Bitte prüfen: docker logs $proxy_container"
+      all_running=false
     fi
   else
     warn "$proxy_container nicht gefunden, Proxy wurde nicht neu gestartet."
+    all_running=false
+  fi
+fi
+
+# ---- Aufräumen ----
+# Hierher kommt das Skript nur, wenn alle ausgerollten Dienste healthy sind. Ohne -a löscht prune
+# nur Images ohne Tag, die kein Container (auch kein gestoppter) nutzt. Ein Fehler dabei macht den
+# Deploy nicht ungültig.
+if [[ ${#deployed[@]} -gt 0 ]]; then
+  if $all_running; then
+    step "Images ohne Tag löschen"
+    docker image prune -f || warn "Aufräumen fehlgeschlagen. Von Hand: docker image prune"
+  else
+    warn "Images ohne Tag nicht gelöscht, weil nicht alles läuft. Später von Hand: docker image prune"
   fi
 fi
 
