@@ -402,6 +402,26 @@ describe("Duelle", () => {
     expect(overtaken).toEqual([expect.objectContaining({ title: "Max M. hat dich überholt" })]);
   });
 
+  it("meldet dasselbe Überholen nur einmal pro Tag", async () => {
+    const { max, lena, dayId, lenaDayId } = await setup();
+    const created = await challenge(max.bearer, "lena@example.com");
+    await api()
+      .post(`/api/v1/me/duels/${created.body.id}/accept`)
+      .set("Authorization", lena.bearer);
+    await completeWorkout(lena.bearer, lenaDayId);
+    await completeWorkout(max.bearer, dayId);
+    await completeWorkout(max.bearer, dayId); // Max überholt Lena -> 1. Benachrichtigung
+    // Lena zieht wieder vorbei, dann überholt Max erneut am selben Tag.
+    await completeWorkout(lena.bearer, lenaDayId);
+    await completeWorkout(lena.bearer, lenaDayId);
+    await completeWorkout(max.bearer, dayId);
+    await completeWorkout(max.bearer, dayId); // zweites Überholen -> entdoppelt
+    const overtaken = (await notifications(lena.bearer)).items.filter(
+      (n) => n.kind === "challenge_overtaken",
+    );
+    expect(overtaken).toHaveLength(1);
+  });
+
   it("meldet Ergebnisse beendeter Challenges einmal", async () => {
     const { max, lena } = await setup();
     const created = await challenge(max.bearer, "lena@example.com");
