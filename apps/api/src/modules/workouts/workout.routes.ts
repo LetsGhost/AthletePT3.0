@@ -150,8 +150,11 @@ me.route({
   body: updateWorkoutRequestSchema,
   response: completeWorkoutResponseSchema,
   errors: [404, 409],
-  handler: ({ auth, params, body }) =>
-    workoutService.completeMyWorkout(auth.userId, params.id, body, writeSource(auth)),
+  handler: async ({ auth, params, body }) =>
+    workoutService.restrictCompletionForApiKey(
+      await workoutService.completeMyWorkout(auth.userId, params.id, body, writeSource(auth)),
+      auth,
+    ),
 });
 
 me.route({
@@ -168,7 +171,11 @@ me.route({
   params: logParams,
   response: completeWorkoutResponseSchema,
   errors: [404, 409],
-  handler: ({ auth, params }) => workoutService.getMyWorkoutCompletion(auth.userId, params.id),
+  handler: async ({ auth, params }) =>
+    workoutService.restrictCompletionForApiKey(
+      await workoutService.getMyWorkoutCompletion(auth.userId, params.id),
+      auth,
+    ),
 });
 
 me.route({

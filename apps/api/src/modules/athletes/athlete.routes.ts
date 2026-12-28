@@ -24,7 +24,7 @@ athletes.route({
   auth: ["coach"],
   apiKeyScope: "athletes:read",
   response: athleteListResponseSchema,
-  handler: ({ auth }) => athleteService.listAthletes(auth.userId),
+  handler: ({ auth }) => athleteService.listAthletes(auth.userId, !auth.apiKey),
 });
 
 athletes.route({

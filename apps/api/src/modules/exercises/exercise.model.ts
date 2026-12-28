@@ -80,7 +80,12 @@ type ExerciseLike = Pick<
   | "updatedAt"
 > & { lastWriteVia?: StoredWriteSource | null };
 
-export function toExerciseDto(exercise: ExerciseLike): Exercise {
+/**
+ * `ownedByReader`: nur der aktuelle Besitzer der Übung sieht `lastWriteVia` (den freien Namen eines
+ * API-Keys). Für fremde Leser und für veröffentlichte/übernommene Übungen bleibt es `null`, damit
+ * die Integration eines fremden Kontos nicht durchsickert.
+ */
+export function toExerciseDto(exercise: ExerciseLike, ownedByReader = false): Exercise {
   return {
     id: exercise._id.toString(),
     name: exercise.name,
@@ -95,7 +100,7 @@ export function toExerciseDto(exercise: ExerciseLike): Exercise {
     scope: exercise.ownerAthleteId ? "private" : exercise.ownerCoachId ? "own" : "global",
     submitted: Boolean(exercise.submittedAt),
     archived: Boolean(exercise.archivedAt),
-    lastWriteVia: toWriteSourceDto(exercise.lastWriteVia),
+    lastWriteVia: ownedByReader ? toWriteSourceDto(exercise.lastWriteVia) : null,
     createdAt: exercise.createdAt.toISOString(),
     updatedAt: exercise.updatedAt.toISOString(),
   };
