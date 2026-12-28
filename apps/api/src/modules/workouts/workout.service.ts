@@ -532,7 +532,13 @@ function applyInput(
       { path: "exercises", message: "Die Übungen passen nicht zu diesem Training" },
     ]);
   }
-  if (input.exercises.filter((x) => x.custom).length > MAX_CUSTOM_WORKOUT_EXERCISES) {
+  // Alle resultierenden spontanen Übungen zählen (ohne Planeintrag), nicht nur die Einträge mit
+  // `custom`: Eine bereits gespeicherte spontane Übung ohne `custom` würde sonst nicht mitgezählt.
+  const spontaneousCount = input.exercises.filter((entry) => {
+    const existing = stored.get(entry.id);
+    return existing ? !existing.planExerciseId : true;
+  }).length;
+  if (spontaneousCount > MAX_CUSTOM_WORKOUT_EXERCISES) {
     throw new ValidationError([
       {
         path: "exercises",
