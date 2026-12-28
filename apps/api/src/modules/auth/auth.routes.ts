@@ -16,7 +16,14 @@ import { env } from "../../config/env";
 import { UnauthorizedError } from "../../lib/errors";
 import { API_PREFIX } from "../../lib/openapi";
 import { createModuleRouter } from "../../lib/router";
-import { credentialsLimiter, mailLimiter } from "../../middleware/rate-limit";
+import {
+  credentialsLimiter,
+  loginAccountLimiter,
+  mailLimiter,
+  passwordChangeLimiter,
+  publicCredentialsLimiter,
+  refreshLimiter,
+} from "../../middleware/rate-limit";
 import * as authService from "./auth.service";
 import * as recoveryService from "./recovery.service";
 
@@ -65,7 +72,7 @@ auth.route({
   body: loginRequestSchema,
   response: authResponseSchema,
   errors: [403, 429],
-  middleware: [credentialsLimiter],
+  middleware: [publicCredentialsLimiter, loginAccountLimiter],
   handler: async ({ req, res, body }) => {
     const session = await authService.login(body.email, body.password, {
       userAgent: req.get("user-agent"),
@@ -83,7 +90,8 @@ auth.route({
     "Antwortet mit 409 `refresh_conflict`, wenn ein paralleler Refresh gewonnen hat. Dann einfach erneut versuchen.",
   auth: false,
   response: authResponseSchema,
-  errors: [409],
+  errors: [409, 429],
+  middleware: [refreshLimiter],
   handler: async ({ req, res }) => {
     const token = readRefreshCookie(req);
     if (!token) {
@@ -132,7 +140,7 @@ auth.route({
   body: changePasswordRequestSchema,
   status: 204,
   errors: [403],
-  middleware: [credentialsLimiter],
+  middleware: [credentialsLimiter, passwordChangeLimiter],
   handler: async ({ req, auth, body }) => {
     await authService.changePassword(
       auth.userId,
@@ -169,7 +177,7 @@ auth.route({
   auth: false,
   body: tokenRequestSchema,
   response: invitationInfoSchema,
-  middleware: [credentialsLimiter],
+  middleware: [publicCredentialsLimiter],
   handler: ({ body }) => recoveryService.getInvitationInfo(body.token),
 });
 
@@ -185,7 +193,7 @@ auth.route({
   body: acceptInvitationRequestSchema,
   response: authResponseSchema,
   errors: [409],
-  middleware: [credentialsLimiter],
+  middleware: [publicCredentialsLimiter],
   handler: async ({ req, res, body }) => {
     const session = await recoveryService.acceptInvitation(body, {
       userAgent: req.get("user-agent"),
@@ -218,7 +226,7 @@ auth.route({
   auth: false,
   body: passwordResetConfirmSchema,
   status: 204,
-  middleware: [credentialsLimiter],
+  middleware: [publicCredentialsLimiter],
   handler: async ({ body }) => {
     await recoveryService.confirmPasswordReset(body.token, body.password);
   },

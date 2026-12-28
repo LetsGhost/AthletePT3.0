@@ -56,6 +56,29 @@ export function verifyAccessToken(token: string): AccessTokenClaims {
 }
 
 /**
+ * Nur für Rate-Limit-Schlüssel: liefert die User-ID eines korrekt signierten Tokens, auch wenn
+ * es bereits abgelaufen ist. So landet ein angemeldeter Nutzer, dessen Access-Token gerade
+ * abgelaufen ist, weiter in seinem eigenen Bucket und nicht im anonymen IP-Bucket.
+ */
+export function rateLimitUserId(token: string): string | null {
+  try {
+    const decoded = jwt.verify(token, env.JWT_SECRET, {
+      algorithms: ["HS256"],
+      issuer: ISSUER,
+      audience: AUDIENCE,
+      ignoreExpiration: true,
+    });
+    const payload = payloadSchema.safeParse(decoded);
+    if (payload.success && isValidObjectId(payload.data.sub)) {
+      return payload.data.sub;
+    }
+  } catch {
+    // Ungültige Signatur o. Ä.: fällt auf die IP zurück.
+  }
+  return null;
+}
+
+/**
  * Prüft das Token und zusätzlich, ob es noch zum aktuellen Stand des Users passt. Gesperrte,
  * gelöschte oder überall abgemeldete User werden so sofort abgewiesen, nicht erst nach Ablauf.
  */
