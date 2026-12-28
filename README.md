@@ -135,7 +135,7 @@ docker exec -it athletept3-api node dist/scripts/create-sysadmin.js --email du@e
 
 Neue Version: Images laden, Tags in `.env` setzen, `docker compose -f docker-compose.app.yml up -d`. Proxy und certbot laufen weiter.
 
-Mit Rollback geht es über `./deploy.sh --load <archiv> --name api --name web`. Laufen danach alle Dienste und der Proxy, löscht das Skript alle Images ohne Tag auf dem Server (`docker image prune`). `previous` für den Rollback von Hand und Images mit Tag bleiben. Schlägt der Deploy fehl, wird nichts gelöscht.
+Mit Rollback geht es über `./deploy.sh --load <archiv> --name api --name web`. Laufen danach alle Dienste und der Proxy, löscht das Skript alte Versionen der ausgerollten Dienste und alle Images ohne Tag auf dem Server (`docker image prune`). Es bleiben die laufende Version und `previous` für den Rollback von Hand. Schlägt der Deploy fehl, wird nichts gelöscht.
 
 - `deploy/.env.example`: alle Werte für den Betrieb (u. a. `TRUST_PROXY=1`, `APP_URL` mit https, Resend, `DOMAIN`).
 - `deploy/nginx/proxy.conf.template`: Konfiguration des Proxys (TLS, Routing, HSTS, ACME-Prüfung). `${DOMAIN}` setzt das nginx-Image beim Start ein. Zertifikate liegen in `deploy/certbot/` (nicht im Git).

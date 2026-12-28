@@ -6,8 +6,9 @@
 # athletept-<dienst>:latest setzen, Container neu starten, auf den Docker-Healthcheck warten.
 # Wird er nicht "healthy", startet das Skript automatisch wieder das vorherige Image.
 # Wurde web ausgerollt, startet es danach den nginx-Proxy (athletept3-proxy) neu.
-# Läuft danach alles, löscht es alle Images ohne Tag auf dem Server (docker image prune). Tags wie
-# "previous" (Rollback) bleiben. Nach Fehler oder Rollback wird nichts gelöscht.
+# Läuft danach alles, löscht es alte Versionen der ausgerollten Dienste (es bleiben die laufende
+# und "previous" für den Rollback) und alle Images ohne Tag auf dem Server (docker image prune).
+# Nach Fehler oder Rollback wird nichts gelöscht.
 #
 # Aufruf:
 #   ./deploy.sh --name api                       # athletept-api:latest ausrollen
@@ -39,7 +40,7 @@ while [[ $# -gt 0 ]]; do
     --name) names+=("${2:?--name braucht einen Wert (api oder web)}"); shift ;;
     --load) archive="${2:?--load braucht einen Dateipfad}"; shift ;;
     --timeout) timeout="${2:?--timeout braucht einen Wert}"; shift ;;
-    -h | --help) sed -n '2,22p' "$script_dir/$(basename "$0")" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h | --help) sed -n '2,23p' "$script_dir/$(basename "$0")" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) fail "Unbekanntes Argument: $1 (siehe --help)" ;;
   esac
   shift
@@ -184,12 +185,33 @@ fi
 # Hierher kommt das Skript nur, wenn alle ausgerollten Dienste healthy sind. Ohne -a löscht prune
 # nur Images ohne Tag, die kein Container (auch kein gestoppter) nutzt. Ein Fehler dabei macht den
 # Deploy nicht ungültig.
+
+# Löscht alle Tags von athletept-<dienst>, deren Image weder latest noch previous ist und von
+# keinem Container (auch keinem gestoppten) genutzt wird.
+remove_old_versions() {
+  local repo="athletept-$1" keep image_tag image_id
+  keep=" $(docker image inspect --format '{{.Id}}' "$repo:latest" "$repo:previous" 2> /dev/null | tr '\n' ' ' || true)"
+  keep+=" $(docker ps -aq | xargs -r docker inspect --format '{{.Image}}' | tr '\n' ' ') "
+  while read -r image_tag image_id; do
+    [[ "$image_tag" == "<none>" || "$keep" == *" $image_id "* ]] && continue
+    if docker image rm "$repo:$image_tag" > /dev/null; then
+      echo "  gelöscht: $repo:$image_tag"
+    else
+      warn "$repo:$image_tag nicht gelöscht."
+    fi
+  done < <(docker image ls --no-trunc --format '{{.Tag}} {{.ID}}' "$repo")
+}
+
 if [[ ${#deployed[@]} -gt 0 ]]; then
   if $all_running; then
+    step "Alte Versionen löschen"
+    for service in "${deployed[@]}"; do
+      remove_old_versions "$service" || warn "Alte Versionen von $service nicht vollständig gelöscht."
+    done
     step "Images ohne Tag löschen"
     docker image prune -f || warn "Aufräumen fehlgeschlagen. Von Hand: docker image prune"
   else
-    warn "Images ohne Tag nicht gelöscht, weil nicht alles läuft. Später von Hand: docker image prune"
+    warn "Alte Images nicht gelöscht, weil nicht alles läuft."
   fi
 fi
 
