@@ -92,6 +92,30 @@ describe("api", () => {
     expect(useSession.getState().status).toBe("anonymous");
   });
 
+  it("wiederholt den Request nicht mit dem Token eines anderen Kontos (geteiltes Gerät)", async () => {
+    useSession.setState({
+      status: "authenticated",
+      user: buildUser({ id: "user-a" }),
+      accessToken: "expired-token",
+    });
+    let pingCalls = 0;
+    server.use(
+      http.get(apiUrl("/ping"), () => {
+        pingCalls += 1;
+        return problem(401, "token_expired");
+      }),
+      // Das geteilte Refresh-Cookie gehört inzwischen einem anderen Konto.
+      http.post(apiUrl("/auth/refresh"), () =>
+        HttpResponse.json(authResponse(buildUser({ id: "user-b" }), "token-b")),
+      ),
+    );
+
+    await expect(api("/ping")).rejects.toMatchObject({ code: "session_expired" });
+    // Der ursprüngliche Request wurde nicht mit dem fremden Token wiederholt.
+    expect(pingCalls).toBe(1);
+    expect(useSession.getState().status).toBe("anonymous");
+  });
+
   it("gibt Fachfehler unverändert weiter, ohne zu refreshen", async () => {
     signedIn("valid-token");
     server.use(http.get(apiUrl("/ping"), () => problem(403, "forbidden", "Keine Berechtigung")));

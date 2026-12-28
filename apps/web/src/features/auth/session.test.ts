@@ -1,7 +1,7 @@
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 
-import { apiUrl, server } from "@/test/server";
+import { apiUrl, authResponse, buildUser, server } from "@/test/server";
 
 import { logout, refreshSession, sessionExpired, useSession } from "./session";
 
@@ -65,5 +65,50 @@ describe("sessionExpired", () => {
     expect(localStorage.getItem("athletept.workout.abc")).toBeNull();
     expect(localStorage.getItem("athletept.theme")).toBe("dark");
     expect(useSession.getState().status).toBe("anonymous");
+  });
+});
+
+describe("refreshSession auf einem geteilten Gerät", () => {
+  it("übernimmt eine fremde Sitzung nicht, wenn sich inzwischen ein anderes Konto angemeldet hat", async () => {
+    localStorage.clear();
+    localStorage.setItem("athletept.workout.abc", "{}");
+    // Dieser Tab ist als A angemeldet.
+    useSession.setState({
+      status: "authenticated",
+      user: buildUser({ id: "user-a" }),
+      accessToken: "token-a",
+    });
+    // Das geteilte Refresh-Cookie gehört inzwischen B.
+    server.use(
+      http.post(apiUrl("/auth/refresh"), () =>
+        HttpResponse.json(authResponse(buildUser({ id: "user-b" }), "token-b")),
+      ),
+    );
+
+    const ok = await refreshSession();
+
+    expect(ok).toBe(false);
+    expect(useSession.getState().status).toBe("anonymous");
+    // Gesundheitsdaten des vorigen Kontos bleiben nicht liegen.
+    expect(localStorage.getItem("athletept.workout.abc")).toBeNull();
+  });
+
+  it("erneuert normal, wenn dasselbe Konto angemeldet bleibt", async () => {
+    localStorage.clear();
+    useSession.setState({
+      status: "authenticated",
+      user: buildUser({ id: "user-a" }),
+      accessToken: "token-a",
+    });
+    server.use(
+      http.post(apiUrl("/auth/refresh"), () =>
+        HttpResponse.json(authResponse(buildUser({ id: "user-a" }), "token-a2")),
+      ),
+    );
+
+    const ok = await refreshSession();
+
+    expect(ok).toBe(true);
+    expect(useSession.getState().accessToken).toBe("token-a2");
   });
 });

@@ -33,7 +33,10 @@ function clearSession() {
 // Andere Tabs über Logout informieren.
 const channel = typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel("atp-auth");
 channel?.addEventListener("message", (event: MessageEvent<string>) => {
-  if (event.data === "logout") clearSession();
+  if (event.data === "logout") clearSessionData();
+  // Anderer Tab hat sich an-/umgemeldet (geteiltes Refresh-Cookie): Sitzung hier abgleichen.
+  // Ist es ein anderes Konto, setzt refreshSession diesen Tab auf abgemeldet.
+  else if (event.data === "reload") void refreshSession();
 });
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -103,6 +106,9 @@ let refreshInFlight: Promise<boolean> | null = null;
  */
 export function refreshSession(): Promise<boolean> {
   refreshInFlight ??= (async () => {
+    // Wer vor dem Refresh angemeldet war. Weicht das danach ab, hat sich auf einem geteilten
+    // Gerät in einem anderen Tab ein anderes Konto angemeldet (das Refresh-Cookie wird geteilt).
+    const priorUserId = useSession.getState().user?.id;
     try {
       const run = async (): Promise<AuthResponse | null> => {
         // Steht ein nicht bestätigter Logout aus, zuerst serverseitig abmelden. Klappt das nicht,
@@ -115,10 +121,16 @@ export function refreshSession(): Promise<boolean> {
           ? await navigator.locks.request("atp-refresh", run)
           : await run();
       if (response) {
+        if (priorUserId && response.user.id !== priorUserId) {
+          // Fremde Sitzung nicht übernehmen, sonst würde der Aufrufer einen Request mit dem
+          // fremden Token wiederholen. Dieser Tab geht als abgemeldet.
+          clearSessionData();
+          return false;
+        }
         applySession(response);
         return true;
       }
-      clearSession();
+      clearSessionData();
       return false;
     } finally {
       refreshInFlight = null;
@@ -133,7 +145,7 @@ export async function initSession() {
     await refreshSession();
   } catch {
     // Server nicht erreichbar: als abgemeldet behandeln, Login-Seite zeigt dann den Fehler.
-    clearSession();
+    clearSessionData();
   }
 }
 
@@ -145,6 +157,7 @@ export async function login(credentials: LoginRequest) {
   // Eine ausdrückliche Anmeldung hebt einen vorgemerkten Logout auf.
   setLogoutPending(false);
   applySession(response);
+  channel?.postMessage("reload");
   return response.user;
 }
 
@@ -160,6 +173,12 @@ function clearWorkoutStorage() {
   } catch {
     // localStorage gesperrt: dann liegt dort auch nichts.
   }
+}
+
+/** Sitzung beenden und dabei Gesundheitsdaten-Entwürfe vom Gerät entfernen (geteilte Geräte). */
+function clearSessionData() {
+  clearWorkoutStorage();
+  clearSession();
 }
 
 export async function logout() {
@@ -181,8 +200,7 @@ export async function logout() {
 export function sessionExpired() {
   // Auch ohne ausdrücklichen Logout: Trainingsentwürfe mit Gesundheitsdaten nicht auf dem Gerät
   // liegen lassen, wenn die Sitzung endgültig endet (geteilte Geräte).
-  clearWorkoutStorage();
-  clearSession();
+  clearSessionData();
 }
 
 export function updateSessionUser(user: User) {
@@ -197,5 +215,6 @@ export async function acceptInvitation(body: AcceptInvitationRequest) {
   });
   setLogoutPending(false);
   applySession(response);
+  channel?.postMessage("reload");
   return response.user;
 }
