@@ -26,14 +26,20 @@ import {
 
 type ProfileHeadline = { goal?: string | null; focus?: string | null } | null;
 
-function toSummary(athlete: UserDocument, profile: ProfileHeadline): AthleteSummary {
+function toSummary(
+  athlete: UserDocument,
+  profile: ProfileHeadline,
+  // Ziel und Schwerpunkt sind Teil der Anamnese (Gesundheitsdaten). Für API-Keys mit nur
+  // `athletes:read` bleiben sie weg; dieser Scope deckt die Liste ohne Anamnese ab.
+  includeHeadline = true,
+): AthleteSummary {
   return {
     id: athlete._id.toString(),
     name: athlete.name,
     email: athlete.email,
     status: athlete.status,
-    goal: profile?.goal || null,
-    focus: profile?.focus || null,
+    goal: (includeHeadline && profile?.goal) || null,
+    focus: (includeHeadline && profile?.focus) || null,
     lastLoginAt: athlete.lastLoginAt?.toISOString() ?? null,
     createdAt: athlete.createdAt.toISOString(),
   };
@@ -76,7 +82,10 @@ async function reserveQuotaSlot(coachId: string, session: ClientSession) {
   }
 }
 
-export async function listAthletes(coachId: string): Promise<AthleteListResponse> {
+export async function listAthletes(
+  coachId: string,
+  includeHeadline = true,
+): Promise<AthleteListResponse> {
   const coach = await getCoach(coachId);
   const athletes = await UserModel.find({ role: "athlete", coachId }).sort({ name: 1 });
   const profiles = await AthleteProfileModel.find(
@@ -86,7 +95,9 @@ export async function listAthletes(coachId: string): Promise<AthleteListResponse
   const byAthlete = new Map(profiles.map((p) => [p.athleteId.toString(), p]));
 
   return {
-    items: athletes.map((a) => toSummary(a, byAthlete.get(a._id.toString()) ?? null)),
+    items: athletes.map((a) =>
+      toSummary(a, byAthlete.get(a._id.toString()) ?? null, includeHeadline),
+    ),
     quota: {
       used: athletes.filter((a) =>
         (COUNTED_ATHLETE_STATUSES as readonly UserStatus[]).includes(a.status),

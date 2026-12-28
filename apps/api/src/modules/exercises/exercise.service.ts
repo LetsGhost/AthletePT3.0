@@ -123,7 +123,8 @@ export async function listExercises(
   if (query.equipment) match.equipment = query.equipment;
   if (query.category) match.category = query.category;
   const { items, total } = await searchExercises(match, query);
-  return { items: items.map(toExerciseDto), total };
+  const owner = ownerOf(auth, catalog);
+  return { items: items.map((e) => toExerciseDto(e, sameOwner(e, owner))), total };
 }
 
 /** Durchsucht Name und Synonyme innerhalb von `filter`, ohne Suchbegriff alphabetisch. */
@@ -175,12 +176,13 @@ export async function searchExercises(
 }
 
 export async function getExercise(auth: AuthContext, id: string) {
+  const catalog = await catalogOf(auth);
   const exercise = await ExerciseModel.findOne({
     _id: id,
-    ...visibleFilter(await catalogOf(auth)),
+    ...visibleFilter(catalog),
   });
   if (!exercise) throw new NotFoundError("Übung nicht gefunden");
-  return toExerciseDto(exercise);
+  return toExerciseDto(exercise, sameOwner(exercise, ownerOf(auth, catalog)));
 }
 
 /**
@@ -296,7 +298,7 @@ export async function createExercise(auth: AuthContext, input: CreateInput) {
     ...owner,
     lastWriteVia: writeSource(auth),
   });
-  return toExerciseDto(exercise);
+  return toExerciseDto(exercise, true);
 }
 
 export async function updateExercise(auth: AuthContext, id: string, input: UpdateInput) {
@@ -318,7 +320,7 @@ export async function updateExercise(auth: AuthContext, id: string, input: Updat
     exercise.submittedAt = null;
   }
   await exercise.save();
-  return toExerciseDto(exercise);
+  return toExerciseDto(exercise, true);
 }
 
 /**
@@ -333,7 +335,7 @@ export async function archiveExercise(auth: AuthContext, id: string) {
     exercise.set({ lastWriteVia: writeSource(auth) });
     await exercise.save();
   }
-  return toExerciseDto(exercise);
+  return toExerciseDto(exercise, true);
 }
 
 export async function restoreExercise(auth: AuthContext, id: string) {
@@ -347,7 +349,7 @@ export async function restoreExercise(auth: AuthContext, id: string) {
     exercise.set({ lastWriteVia: writeSource(auth) });
     await exercise.save();
   }
-  return toExerciseDto(exercise);
+  return toExerciseDto(exercise, true);
 }
 
 /** Hängt den Namen des Besitzers an (`ownerId` ist Athlet oder Coach). */
@@ -395,7 +397,8 @@ export async function adoptExercise(auth: AuthContext, id: string) {
 
     const owner = { ownerCoachId: new Types.ObjectId(auth.userId), ownerAthleteId: null };
     await assertNameFree(owner, exercise.searchKey, undefined, session, REPLACE_HINT);
-    exercise.set(owner);
+    // Beim Übernehmen die Integration des Athleten nicht an den Coach weiterreichen.
+    exercise.set({ ...owner, lastWriteVia: null });
     await exercise.save({ session });
     await ExerciseNoticeModel.create(
       [
@@ -425,7 +428,7 @@ export async function setSubmitted(auth: AuthContext, id: string, submitted: boo
     exercise.submittedAt = submitted ? new Date() : null;
     await exercise.save();
   }
-  return toExerciseDto(exercise);
+  return toExerciseDto(exercise, true);
 }
 
 /** Vorgeschlagene Coach-Übungen, älteste zuerst. */
@@ -454,7 +457,8 @@ export async function publishExercise(id: string) {
     const coachId = exercise.ownerCoachId!;
 
     await assertNameFree(GLOBAL, exercise.searchKey, undefined, session, REPLACE_HINT);
-    exercise.set({ ...GLOBAL, submittedAt: null });
+    // Im globalen Katalog keine Key-Bezeichnung des Coaches an alle Tenants weitergeben.
+    exercise.set({ ...GLOBAL, submittedAt: null, lastWriteVia: null });
     await exercise.save({ session });
     await ExerciseNoticeModel.create(
       [

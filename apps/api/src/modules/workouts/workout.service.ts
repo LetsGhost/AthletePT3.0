@@ -628,6 +628,22 @@ async function averageDurationMinutes(athleteId: string, log: CompletedLog) {
   return Math.round(minutes.reduce((sum, m) => sum + m, 0) / minutes.length);
 }
 
+/**
+ * Begrenzt die Abschluss-Antwort für API-Key-Zugriffe auf den zugesagten Scope: Challenge-Daten
+ * (fremde Rangliste, Teamwerte) bleiben weg, Bestwerte nur mit `stats:read`.
+ */
+export function restrictCompletionForApiKey(
+  result: CompleteWorkoutResponse,
+  auth: AuthContext,
+): CompleteWorkoutResponse {
+  if (!auth.apiKey) return result;
+  return {
+    ...result,
+    newRecords: auth.apiKey.scopes.includes("stats:read") ? result.newRecords : [],
+    challenges: [],
+  };
+}
+
 /** Speichert den letzten Stand, schließt das Training ab und meldet neue Bestwerte. */
 export async function completeMyWorkout(
   athleteId: string,

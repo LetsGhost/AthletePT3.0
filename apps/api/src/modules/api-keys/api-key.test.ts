@@ -1,7 +1,7 @@
 import type { ApiKeyScope, CreateExerciseRequest, CreatePlanRequest } from "@athletept/shared";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { api, createAndLogin, createUser } from "../../../test/helpers";
+import { api, createAndLogin, createUser, login } from "../../../test/helpers";
 import { enforceRateLimitsInTests } from "../../middleware/rate-limit";
 import { UserModel, type UserDocument } from "../users/user.model";
 import { ApiKeyAuditModel, ApiKeyModel } from "./api-key.model";
@@ -427,5 +427,57 @@ describe("Rate-Limit pro Key", () => {
 
     await me(second.bearer).expect(200);
     await me(athlete.bearer).expect(200);
+  });
+});
+
+describe("Scope-Grenzen der Antworten", () => {
+  it("gibt einem athletes:read-Key Ziel und Schwerpunkt (Anamnese) nicht heraus", async () => {
+    const { coach, athlete } = await coachWithAthlete();
+    await api()
+      .patch(`/api/v1/athletes/${athlete._id.toString()}`)
+      .set("Authorization", coach.bearer)
+      .send({ profile: { goal: "Reha Schulter", focus: "Oberkörper" } })
+      .expect(200);
+
+    // Die Coach-Sitzung sieht die Anamnese-Kopfzeile.
+    const session = await api()
+      .get("/api/v1/athletes")
+      .set("Authorization", coach.bearer)
+      .expect(200);
+    expect(session.body.items[0]).toMatchObject({ goal: "Reha Schulter", focus: "Oberkörper" });
+
+    // Der API-Key mit nur athletes:read nicht.
+    const { bearer } = await createKey(coach.user, ["athletes:read"]);
+    const viaKey = await api().get("/api/v1/athletes").set("Authorization", bearer).expect(200);
+    expect(viaKey.body.items[0]).toMatchObject({ goal: null, focus: null });
+  });
+
+  it("zeigt die API-Key-Bezeichnung einer Übung nur dem Besitzer", async () => {
+    const { coach, athlete } = await coachWithAthlete(true);
+    const { bearer: keyBearer } = await createKey(coach.user, [
+      "exercises:read",
+      "exercises:write",
+    ]);
+    const created = await api()
+      .post("/api/v1/exercises")
+      .set("Authorization", keyBearer)
+      .send(exerciseBody)
+      .expect(201);
+    const exerciseId = created.body.id as string;
+
+    // Der Coach als Besitzer sieht die Bezeichnung des schreibenden Keys.
+    const own = await api()
+      .get(`/api/v1/exercises/${exerciseId}`)
+      .set("Authorization", coach.bearer)
+      .expect(200);
+    expect(own.body.lastWriteVia).toMatchObject({ appName: "Trainings-Tracker" });
+
+    // Sein Athlet (ownPlan) sieht dieselbe Übung ohne die Bezeichnung.
+    const athleteSession = await login(athlete.email);
+    const forAthlete = await api()
+      .get(`/api/v1/exercises/${exerciseId}`)
+      .set("Authorization", athleteSession.bearer)
+      .expect(200);
+    expect(forAthlete.body.lastWriteVia).toBeNull();
   });
 });

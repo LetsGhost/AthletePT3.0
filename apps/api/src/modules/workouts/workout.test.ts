@@ -17,8 +17,12 @@ import {
 import { Types } from "mongoose";
 import { describe, expect, it } from "vitest";
 
+import type { CompleteWorkoutResponse } from "@athletept/shared";
+
 import { api, createAndLogin, createUser, login } from "../../../test/helpers";
+import type { AuthContext } from "../../types/express";
 import { WeeklyActivitiesModel, WorkoutLogModel } from "./workout-log.model";
+import { restrictCompletionForApiKey } from "./workout.service";
 
 async function createExercise(bearer: string, overrides: Partial<CreateExerciseRequest> = {}) {
   const res = await api()
@@ -1103,5 +1107,38 @@ describe("Übungen zum spontanen Hinzufügen", () => {
       .get(`/api/v1/me/workout-logs/${log.id}/exercise-options`)
       .set("Authorization", other.bearer)
       .expect(404);
+  });
+});
+
+describe("restrictCompletionForApiKey", () => {
+  const result = {
+    newRecords: [{ exerciseId: "x" }],
+    challenges: [{ challengeId: "c" }],
+    averageDurationMinutes: 42,
+  } as unknown as CompleteWorkoutResponse;
+  const auth = (apiKey?: AuthContext["apiKey"]): AuthContext =>
+    ({ userId: "u", role: "athlete", apiKey }) as AuthContext;
+
+  it("lässt die Sitzung (ohne Key) unverändert", () => {
+    expect(restrictCompletionForApiKey(result, auth())).toBe(result);
+  });
+
+  it("entfernt für einen workouts-Key Challenge-Daten und Bestwerte", () => {
+    const out = restrictCompletionForApiKey(
+      result,
+      auth({ id: "k", name: "App", scopes: ["workouts:read"], rateLimit: 0 }),
+    );
+    expect(out.challenges).toEqual([]);
+    expect(out.newRecords).toEqual([]);
+    expect(out.averageDurationMinutes).toBe(42);
+  });
+
+  it("gibt Bestwerte nur mit stats:read, Challenge-Daten bleiben weg", () => {
+    const out = restrictCompletionForApiKey(
+      result,
+      auth({ id: "k", name: "App", scopes: ["workouts:read", "stats:read"], rateLimit: 0 }),
+    );
+    expect(out.newRecords).toHaveLength(1);
+    expect(out.challenges).toEqual([]);
   });
 });
