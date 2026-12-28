@@ -1,7 +1,10 @@
+import { addDays, todayIsoDate } from "@athletept/shared";
 import { describe, expect, it } from "vitest";
 
 import { api, createAndLogin, createUser, lastMailTo, login } from "../../../test/helpers";
 import { sentMails } from "../../lib/mail/mailer";
+import { endOpenChallengesOfDisabledCoaches } from "../challenges/challenge.service";
+import { ChallengeModel } from "../challenges/challenge.model";
 import { UserModel } from "../users/user.model";
 
 async function sysadmin() {
@@ -280,6 +283,73 @@ describe("Coach sperren mit Übergabe der Athleten", () => {
 
     expect(res.status).toBe(200);
     expect(res.body.status).toBe("disabled");
+  });
+
+  const createChallenge = (bearer: string, participantIds: string[]) =>
+    api()
+      .post("/api/v1/coach/challenges")
+      .set("Authorization", bearer)
+      .send({
+        title: "Team-Volumen",
+        metric: "volume",
+        scoring: "ranking",
+        startDate: todayIsoDate(),
+        endDate: addDays(todayIsoDate(), 13),
+        participantIds,
+        prize: null,
+      });
+
+  it("löscht beim Übergeben die Athleten-Berechtigungen des alten Coaches", async () => {
+    const admin = await sysadmin();
+    const coach = await createAndLogin({ role: "coach", name: "Clara Coach" });
+    const athlete = await createUser({ role: "athlete", coachId: coach.user._id });
+    await UserModel.updateOne(
+      { _id: athlete._id },
+      { $set: { athletePermissions: { ownPlan: true, ownWeek: false } } },
+    );
+    const target = await createUser({ role: "coach", athleteQuota: 3 });
+
+    const res = await disable(admin.bearer, coach.user.id, { reassignToCoachId: target.id });
+    expect(res.status).toBe(200);
+
+    const moved = await UserModel.findById(athlete._id).lean();
+    expect(moved?.coachId?.toString()).toBe(target.id);
+    // Der neue Coach muss die Freigabe selbst erteilen; die alte darf nicht fortbestehen.
+    expect(moved?.athletePermissions ?? null).toBeNull();
+  });
+
+  it("beendet beim Übergeben die laufenden Challenges des alten Coaches und schreibt sie fest", async () => {
+    const admin = await sysadmin();
+    const coach = await createAndLogin({ role: "coach", name: "Clara Coach" });
+    const athlete = await createUser({ role: "athlete", coachId: coach.user._id });
+    const target = await createUser({ role: "coach", athleteQuota: 3 });
+    const created = await createChallenge(coach.bearer, [athlete.id]);
+    expect(created.status).toBe(201);
+
+    await disable(admin.bearer, coach.user.id, { reassignToCoachId: target.id }).expect(200);
+
+    const challenge = await ChallengeModel.findById(created.body.id).lean();
+    // Festgeschrieben und heute beendet: Der alte Coach liest keine neuen Stände mehr mit.
+    expect(challenge?.result).not.toBeNull();
+    expect(challenge?.endedEarly).toBe(true);
+    expect(challenge?.endDate).toBe(todayIsoDate());
+    expect(challenge?.resultNotifiedAt).not.toBeNull();
+  });
+
+  it("räumt beim Start offene Challenges bereits gesperrter Coaches auf", async () => {
+    const coach = await createAndLogin({ role: "coach", name: "Clara Coach" });
+    const athlete = await createUser({ role: "athlete", coachId: coach.user._id });
+    const created = await createChallenge(coach.bearer, [athlete.id]);
+    expect(created.status).toBe(201);
+    // Übergabe vor diesem Stand: Coach direkt gesperrt, Challenge blieb offen.
+    await UserModel.updateOne({ _id: coach.user._id }, { $set: { status: "disabled" } });
+
+    const ended = await endOpenChallengesOfDisabledCoaches();
+    expect(ended).toBe(1);
+
+    const challenge = await ChallengeModel.findById(created.body.id).lean();
+    expect(challenge?.result).not.toBeNull();
+    expect(challenge?.endedEarly).toBe(true);
   });
 
   it("ignoriert den Ziel-Coach, wenn gar nicht gesperrt wird", async () => {
