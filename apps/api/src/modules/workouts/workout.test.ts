@@ -14,6 +14,7 @@ import {
   type WorkoutLog,
   type WorkoutLogListResponse,
 } from "@athletept/shared";
+import { Types } from "mongoose";
 import { describe, expect, it } from "vitest";
 
 import { api, createAndLogin, createUser, login } from "../../../test/helpers";
@@ -265,6 +266,30 @@ describe("Training starten", () => {
   it("ist nur für Athleten", async () => {
     const { coach, legDay } = await setup();
     expect((await start(coach.bearer, { dayId: legDay.id })).status).toBe(403);
+  });
+
+  it("begrenzt die Protokolle je Athlet und Tag", async () => {
+    const { athlete, athleteId, plan, legDay } = await setup();
+    const date = todayIsoDate();
+    // 20 (Limit) erledigte Protokolle für heute direkt einsetzen.
+    await WorkoutLogModel.insertMany(
+      Array.from({ length: 20 }, () => ({
+        athleteId: new Types.ObjectId(athleteId),
+        planId: new Types.ObjectId(plan.id),
+        planRevision: 0,
+        dayId: new Types.ObjectId(legDay.id),
+        dayName: legDay.name,
+        dayType: legDay.type,
+        date,
+        status: "completed",
+        exercises: [],
+        startedAt: new Date(),
+        completedAt: new Date(),
+      })),
+    );
+    const res = await start(athlete.bearer, { dayId: legDay.id, date });
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe("workout_day_limit");
   });
 });
 

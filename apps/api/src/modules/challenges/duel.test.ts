@@ -322,6 +322,14 @@ describe("Duelle", () => {
       opponentName: "Lena B.",
       invitedEmail: null,
     });
+
+    // Läuft die Revanche-Einladung ab, darf die Benachrichtigung die Konto-Adresse des Gegners
+    // nicht verraten, sondern nur seinen Anzeigenamen.
+    const later = new Date(Date.now() + 4 * 24 * 60 * 60 * 1000);
+    await runChallengeJob(later);
+    const expired = (await notifications(max.bearer)).items.find((n) => n.kind === "duel_expired");
+    expect(expired?.text).toContain("Lena B.");
+    expect(expired?.text).not.toContain("lena@example.com");
   });
 
   it("meldet, wer überholt wurde", async () => {

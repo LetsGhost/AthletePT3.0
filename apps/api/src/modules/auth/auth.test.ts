@@ -244,6 +244,21 @@ describe("POST /auth/change-password", () => {
     ).toBe(401);
     await expect(login(user.email, "ein-neues-passwort")).resolves.toBeDefined();
   });
+
+  it("erneuert keine Sitzung mehr, deren tokenVersion veraltet ist (Rennen mit Passwortwechsel)", async () => {
+    const { user, cookie } = await createAndLogin();
+    // Simuliert das Rennen: Die Sitzung wurde mit der alten tokenVersion erzeugt, während ein
+    // Passwortwechsel die Version des Users bereits erhöht hat.
+    await UserModel.updateOne({ _id: user._id }, { $inc: { tokenVersion: 1 } });
+
+    const res = await api().post("/api/v1/auth/refresh").set("Cookie", cookie);
+
+    expect(res.status).toBe(401);
+    expect(res.body.code).toBe("session_expired");
+    // Die Familie ist danach widerrufen.
+    const session = await SessionModel.findOne({ userId: user._id });
+    expect(session?.revokedAt).not.toBeNull();
+  });
 });
 
 describe("Sofortiger Widerruf von Access-Tokens", () => {

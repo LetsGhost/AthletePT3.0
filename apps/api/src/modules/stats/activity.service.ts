@@ -11,7 +11,7 @@ import {
   type ActivityWeek,
   type ActivityWeekStatus,
 } from "@athletept/shared";
-import type { Types } from "mongoose";
+import { Types } from "mongoose";
 
 import { getAthleteOfCoach } from "../athletes/athlete-access";
 import {
@@ -26,8 +26,10 @@ import { WorkoutLogModel, type StoredWorkoutLog } from "../workouts/workout-log.
  * Trainingskalender mit Streak. Eine Woche zählt, wenn mindestens ein Training abgeschlossen
  * ist und am Sonntag der Woche ein Plan aktiv war. Berechnet, nichts gespeichert.
  */
-type PlanForActivity = Pick<StoredPlan, "_id" | "days" | "activatedAt" | "archivedAt">;
-type VersionForActivity = Pick<StoredPlanVersion, "planId" | "days" | "replacedAt">;
+type PlanForActivity = Pick<StoredPlan, "_id" | "activatedAt" | "archivedAt"> & {
+  dayCount: number;
+};
+type VersionForActivity = Pick<StoredPlanVersion, "planId" | "replacedAt"> & { dayCount: number };
 type LogForActivity = Pick<
   StoredWorkoutLog,
   "_id" | "date" | "dayName" | "startedAt" | "completedAt"
@@ -65,7 +67,7 @@ function plannedCountAt(
   const version = versions
     .filter((v) => v.planId.equals(plan._id) && dayOf(v.replacedAt) > endDate)
     .sort((a, b) => a.replacedAt.getTime() - b.replacedAt.getTime())[0];
-  return (version ?? plan).days.length;
+  return (version ?? plan).dayCount;
 }
 
 export function durationMinutes(log: Pick<LogForActivity, "startedAt" | "completedAt">) {
@@ -154,14 +156,29 @@ export function buildActivity(
 
 async function loadActivity(athleteId: string | Types.ObjectId, month: string | undefined) {
   const today = todayIsoDate();
+  const athleteObjectId = new Types.ObjectId(athleteId);
   const [plans, versions, logs] = await Promise.all([
-    TrainingPlanModel.find(
-      { athleteId, activatedAt: { $ne: null } },
-      { days: 1, activatedAt: 1, archivedAt: 1 },
-    ).lean<PlanForActivity[]>(),
-    TrainingPlanVersionModel.find({ athleteId }, { planId: 1, days: 1, replacedAt: 1 }).lean<
-      VersionForActivity[]
-    >(),
+    // Nur die Tagezahl je Plan/Version in der DB berechnen, nicht den vollständigen Inhalt laden.
+    TrainingPlanModel.aggregate<PlanForActivity>([
+      { $match: { athleteId: athleteObjectId, activatedAt: { $ne: null } } },
+      {
+        $project: {
+          activatedAt: 1,
+          archivedAt: 1,
+          dayCount: { $size: { $ifNull: ["$days", []] } },
+        },
+      },
+    ]),
+    TrainingPlanVersionModel.aggregate<VersionForActivity>([
+      { $match: { athleteId: athleteObjectId } },
+      {
+        $project: {
+          planId: 1,
+          replacedAt: 1,
+          dayCount: { $size: { $ifNull: ["$days", []] } },
+        },
+      },
+    ]),
     WorkoutLogModel.find(
       { athleteId, status: "completed" },
       { date: 1, dayName: 1, startedAt: 1, completedAt: 1 },

@@ -481,3 +481,26 @@ describe("Planvorlagen", () => {
     expect(removed.status).toBe(204);
   });
 });
+
+describe("Mengenbegrenzung", () => {
+  it("lehnt das Anlegen über dem Plan-Limit je Athlet ab", async () => {
+    const { coach, athleteId, squat } = await setup();
+    // 100 Pläne (Limit) direkt einsetzen, danach muss das Anlegen scheitern.
+    await TrainingPlanModel.insertMany(
+      Array.from({ length: 100 }, (_, i) => ({
+        athleteId,
+        status: "draft",
+        name: `Plan ${i}`,
+        type: "FULLBODY",
+        revision: 0,
+        days: [],
+      })),
+    );
+    const res = await api()
+      .post(`/api/v1/athletes/${athleteId}/plans`)
+      .set("Authorization", coach.bearer)
+      .send(planBody([squat]));
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe("plan_limit");
+  });
+});

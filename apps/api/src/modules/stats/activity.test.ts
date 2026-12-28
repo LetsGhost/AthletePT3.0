@@ -14,12 +14,11 @@ import { buildActivity, durationMinutes } from "./activity.service";
 
 /** Berliner Mittag eines Kalendertags, damit der Tag eindeutig ist. */
 const at = (date: string, time = "10:00") => new Date(`${date}T${time}:00+02:00`);
-const days = (count: number) => Array.from({ length: count }, () => ({}) as never);
 
 function plan(activated: string, dayCount: number, archived: string | null = null) {
   return {
     _id: new Types.ObjectId(),
-    days: days(dayCount),
+    dayCount,
     activatedAt: at(activated),
     archivedAt: archived ? at(archived) : null,
   };
@@ -101,7 +100,7 @@ describe("Trainingskalender (Berechnung)", () => {
   it("nimmt den Planstand, der am Sonntag galt", () => {
     const current = plan("2026-09-28", 3);
     // Bis 8.10. hatte der Plan nur einen Tag.
-    const versions = [{ planId: current._id, days: days(1), replacedAt: at("2026-10-08") }];
+    const versions = [{ planId: current._id, dayCount: 1, replacedAt: at("2026-10-08") }];
     const result = buildActivity("2026-10", today, [current], versions, [log("2026-09-29")]);
 
     expect(result.weeks[0]).toMatchObject({ status: "fulfilled", plannedCount: 1 });

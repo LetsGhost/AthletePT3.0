@@ -531,6 +531,26 @@ describe("Vorschlag für den globalen Katalog", () => {
     expect(archived.body.code).toBe("exercise_archived");
   });
 
+  it("zieht den Vorschlag zurück, wenn der Coach den Inhalt nach dem Einreichen ändert", async () => {
+    const { admin, coach, coachOwn } = await setup();
+    await post(coach.bearer, `/${coachOwn.id}/submit`).expect(200);
+
+    // Coach tauscht nach der Einreichung Inhalt und Video-Link aus.
+    const edit = await api()
+      .patch(`/api/v1/exercises/${coachOwn.id}`)
+      .set("Authorization", coach.bearer)
+      .send({ name: "Getarnt", videoUrl: "https://boese.example/track" })
+      .expect(200);
+    expect(edit.body.submitted).toBe(false);
+
+    // Der Vorschlag ist aus der Prüfliste verschwunden und kann nicht mehr veröffentlicht werden.
+    const list = await api()
+      .get("/api/v1/exercises/submissions")
+      .set("Authorization", admin.bearer);
+    expect(list.body.items).toEqual([]);
+    await post(admin.bearer, `/${coachOwn.id}/publish`).expect(404);
+  });
+
   it("geht nur für eigene Übungen und nur durch Coach bzw. Sysadmin", async () => {
     const { admin, coach, global, coachOwn, anna } = await setup();
     const otherCoach = await createAndLogin({ role: "coach" });

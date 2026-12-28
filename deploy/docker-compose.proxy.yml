@@ -16,6 +16,15 @@ services:
   proxy:
     image: nginx:1.27-alpine
     container_name: athletept3-proxy
+    # Sicherheitshinweis (Rate-Limit je IP): Hat der Server eine öffentliche IPv6-Adresse (AAAA),
+    # die Docker-Netze aber kein IPv6, dann erreicht nginx IPv6-Clients über den Docker-Userland-
+    # Proxy und sieht bei allen dieselbe Gateway-Adresse. Alle IPv6-Clients teilen sich dann einen
+    # Rate-Limit-Topf (z. B. 10 Fehl-Logins/15 min sperren alle aus). Zwei Abhilfen, je nach Setup:
+    #   a) IPv6 durchreichen: die externen Netze mit IPv6 anlegen
+    #      (docker network create --ipv6 --subnet ... athletept-proxy, ebenso athletept-sports),
+    #      dann sieht nginx die echte IPv6-Adresse.
+    #   b) Nur IPv4: unten "0.0.0.0:80:80"/"0.0.0.0:443:443" veröffentlichen UND keinen AAAA-Record
+    #      für die Domains setzen (sonst können IPv6-Clients gar nicht mehr verbinden).
     ports:
       - "80:80"
       - "443:443"
