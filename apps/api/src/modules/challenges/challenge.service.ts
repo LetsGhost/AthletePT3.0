@@ -12,6 +12,7 @@ import { BadRequestError, ConflictError, NotFoundError } from "../../lib/errors"
 import type { AuthContext } from "../../types/express";
 import { getAthleteOfCoach } from "../athletes/athlete-access";
 import { getExercise } from "../exercises/exercise.service";
+import { NotificationModel } from "../notifications/notification.model";
 import { notify, type NewNotification } from "../notifications/notification.service";
 import { UserModel } from "../users/user.model";
 import type { StoredWorkoutLog } from "../workouts/workout-log.model";
@@ -20,6 +21,7 @@ import {
   buildDetail,
   coachPerspective,
   displayName,
+  freezeResult,
   isListed,
   loadScoreData,
   score,
@@ -228,6 +230,50 @@ export async function deleteCoachChallenge(coachId: string, id: string) {
   await ChallengeModel.deleteOne({ _id: challenge._id });
 }
 
+/**
+ * Klarer Schnitt beim Deaktivieren/Übergeben eines Coaches: beendet dessen laufende Challenges
+ * heute und schreibt ihr Ergebnis fest, löscht noch nicht gestartete. Danach kann der (ehemalige)
+ * Coach keine laufenden Stände der jetzt fremden Athleten mehr mitlesen. `resultNotifiedAt` wird
+ * gesetzt, damit der Challenge-Job keine zusätzliche Ergebnis-Mail verschickt. Idempotent: schon
+ * festgeschriebene Challenges (mit `result`) bleiben unberührt. Gibt die Zahl der beendeten zurück.
+ */
+export async function endOpenChallengesOfCoach(coachId: string | Types.ObjectId): Promise<number> {
+  const today = todayIsoDate();
+  const open = await ChallengeModel.find({
+    coachId: new Types.ObjectId(coachId.toString()),
+    result: null,
+  }).lean<StoredChallenge[]>();
+  let ended = 0;
+  for (const challenge of open) {
+    const status = statusOf(challenge, today);
+    if (status === "planned") {
+      await ChallengeModel.deleteOne({ _id: challenge._id, result: null });
+      continue;
+    }
+    const set =
+      status === "running"
+        ? { endedEarly: true, endDate: today, resultNotifiedAt: new Date() }
+        : { resultNotifiedAt: new Date() };
+    await ChallengeModel.updateOne({ _id: challenge._id, result: null }, { $set: set });
+    await freezeResult(challenge, today);
+    ended += 1;
+  }
+  return ended;
+}
+
+/**
+ * Einmaliges Aufräumen beim Start (idempotent): beendet die noch offenen Challenges von bereits
+ * deaktivierten Coaches. Fängt Übergaben ab, die vor dem klaren Schnitt passiert sind.
+ */
+export async function endOpenChallengesOfDisabledCoaches(): Promise<number> {
+  const disabled = await UserModel.find({ role: "coach", status: "disabled" }, { _id: 1 }).lean<
+    { _id: Types.ObjectId }[]
+  >();
+  let ended = 0;
+  for (const coach of disabled) ended += await endOpenChallengesOfCoach(coach._id);
+  return ended;
+}
+
 /** Challenges eines Athleten aus Sicht seines Coaches (alle Arten, Stand des Athleten). */
 export async function listAthleteChallenges(
   coachId: string,
@@ -410,10 +456,29 @@ async function notifyOvertaken(
   const users = await usersOf([athleteId, ...overtaken.flatMap((o) => o.athleteIds)]);
   const me = users.get(athleteId);
   if (!me) return;
+
+  // Höchstens eine „Überholt"-Benachrichtigung je Challenge, Absender und Empfänger pro Tag,
+  // damit niemand durch wiederholtes Überholen die Benachrichtigungen eines Rivalen flutet.
+  const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
+  const recent = await NotificationModel.find(
+    {
+      kind: "challenge_overtaken",
+      senderId: new Types.ObjectId(athleteId),
+      userId: { $in: overtaken.flatMap((o) => o.athleteIds).map((id) => new Types.ObjectId(id)) },
+      challengeId: { $in: overtaken.map((o) => o.challenge._id) },
+      createdAt: { $gte: since },
+    },
+    { userId: 1, challengeId: 1 },
+  ).lean<{ userId: Types.ObjectId; challengeId: Types.ObjectId | null }[]>();
+  const alreadySent = new Set(
+    recent.map((n) => `${n.challengeId?.toString()}:${n.userId.toString()}`),
+  );
+
   const notifications: NewNotification[] = overtaken.flatMap(({ challenge, athleteIds }) =>
     athleteIds.flatMap((id) => {
       const recipient = users.get(id);
       if (!recipient) return [];
+      if (alreadySent.has(`${challenge._id.toString()}:${id}`)) return [];
       // Name so, wie ihn der Überholte sehen darf.
       const name = displayName(athleteId, me, {
         athleteId: id,
@@ -427,6 +492,7 @@ async function notifyOvertaken(
           title: `${name} hat dich überholt`,
           text: challenge.title,
           challengeId: challenge._id,
+          senderId: new Types.ObjectId(athleteId),
         },
       ];
     }),

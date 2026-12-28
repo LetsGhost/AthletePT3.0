@@ -12,7 +12,7 @@ import type { z } from "zod";
 import { AppError, ValidationError } from "../../lib/errors";
 import { resolveMerged } from "../exercises/exercise-merge";
 import { ExerciseModel, type ExerciseDocument } from "../exercises/exercise.model";
-import type { StoredContent, StoredDay } from "./plan-content.model";
+import type { ExerciseDetailsSnapshot, StoredContent, StoredDay } from "./plan-content.model";
 
 type ContentInput = z.output<typeof planContentSchema>;
 
@@ -69,8 +69,13 @@ export async function buildContent(
     warmup: new Set(previousDays.flatMap((d) => d.warmup.map((x) => x._id.toString()))),
   };
   const previousNames = new Map<string, string>();
+  // Festgeschriebene Details (Coach-Wechsel) bleiben beim Bearbeiten erhalten, je Übung.
+  const previousSnapshots = new Map<string, ExerciseDetailsSnapshot>();
   for (const day of previousDays) {
-    for (const x of day.exercises) previousNames.set(x.exerciseId.toString(), x.exerciseName);
+    for (const x of day.exercises) {
+      previousNames.set(x.exerciseId.toString(), x.exerciseName);
+      if (x.detailsSnapshot) previousSnapshots.set(x.exerciseId.toString(), x.detailsSnapshot);
+    }
     for (const x of day.warmup)
       if (x.exerciseId) previousNames.set(x.exerciseId.toString(), x.name);
   }
@@ -142,6 +147,7 @@ export async function buildContent(
           restSeconds: entry.restSeconds,
           notes: entry.notes,
           sets: entry.sets,
+          detailsSnapshot: previousSnapshots.get(exerciseId) ?? null,
         };
       }),
     };
@@ -186,19 +192,30 @@ export async function exerciseInfos(
   catalog: PlanCatalog | null,
 ): Promise<PlanExerciseInfo[]> {
   const exercises = await loadExercises(allExerciseIds(days));
-  return [...exercises.values()].map((x) => ({
-    id: x._id.toString(),
-    name: x.name,
-    category: x.category,
-    equipment: x.equipment,
-    primaryMuscles: [...x.primaryMuscles] as PlanExerciseInfo["primaryMuscles"],
-    secondaryMuscles: [...x.secondaryMuscles] as PlanExerciseInfo["secondaryMuscles"],
-    description: x.description ?? null,
-    executionNotes: x.executionNotes ?? null,
-    videoUrl: x.videoUrl ?? null,
-    archived: Boolean(x.archivedAt),
-    selectable: catalog !== null && isVisibleTo(x, catalog) && !x.archivedAt,
-  }));
+  // Beim Coach-Wechsel festgeschriebene Details gehen vor dem Live-Katalog: Änderungen des früheren
+  // Coaches an seiner Übung erreichen den Plan dann nicht mehr.
+  const snapshots = new Map<string, ExerciseDetailsSnapshot>();
+  for (const day of days) {
+    for (const x of day.exercises) {
+      if (x.detailsSnapshot) snapshots.set(x.exerciseId.toString(), x.detailsSnapshot);
+    }
+  }
+  return [...exercises.values()].map((x) => {
+    const snapshot = snapshots.get(x._id.toString());
+    return {
+      id: x._id.toString(),
+      name: x.name,
+      category: x.category,
+      equipment: x.equipment,
+      primaryMuscles: [...x.primaryMuscles] as PlanExerciseInfo["primaryMuscles"],
+      secondaryMuscles: [...x.secondaryMuscles] as PlanExerciseInfo["secondaryMuscles"],
+      description: snapshot ? snapshot.description : (x.description ?? null),
+      executionNotes: snapshot ? snapshot.executionNotes : (x.executionNotes ?? null),
+      videoUrl: snapshot ? snapshot.videoUrl : (x.videoUrl ?? null),
+      archived: Boolean(x.archivedAt),
+      selectable: catalog !== null && isVisibleTo(x, catalog) && !x.archivedAt,
+    };
+  });
 }
 
 export function toDayDtos(days: readonly StoredDay[]): PlanDay[] {

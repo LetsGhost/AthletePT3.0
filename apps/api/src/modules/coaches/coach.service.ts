@@ -5,6 +5,8 @@ import { withTransaction } from "../../lib/db";
 import { AppError, ConflictError, NotFoundError } from "../../lib/errors";
 import { logger } from "../../lib/logger/logger";
 import { revokeAllSessions } from "../auth/auth.service";
+import { endOpenChallengesOfCoach } from "../challenges/challenge.service";
+import { snapshotExercisesOfCoach } from "../plans/plan.service";
 import { createInvitationToken, resendInvitation, sendInvitationMail } from "../users/invitations";
 import { UserModel, type UserDocument } from "../users/user.model";
 import { UserTokenModel } from "../users/user-token.model";
@@ -155,9 +157,11 @@ async function reassignAthletes(
     );
   }
 
+  // Klarer Schnitt: Der neue Coach vergibt Berechtigungen (z. B. ownPlan) neu. Sonst käme der
+  // Athlet mit einer Freigabe des alten Coaches an den privaten Übungskatalog des neuen Coaches.
   await UserModel.updateMany(
     { role: "athlete", coachId: from._id },
-    { $set: { coachId: target._id } },
+    { $set: { coachId: target._id, athletePermissions: null } },
     { session },
   );
   return { to: target, count: athletes.length };
@@ -212,6 +216,12 @@ export async function updateCoach(id: string, input: UpdateCoachRequest, inviter
   if (coach.status === "disabled") {
     await revokeAllSessions(coach._id);
     await UserTokenModel.deleteMany({ userId: coach._id });
+    // Laufende Challenges des Coaches beenden, damit er die Stände der übergebenen Athleten nicht
+    // weiter mitliest. Nach der Transaktion, da das Festschreiben eigene Abfragen braucht.
+    await endOpenChallengesOfCoach(coach._id);
+    // Übungsdetails des Coaches in den betroffenen Plänen festschreiben, damit seine späteren
+    // Änderungen an diesen Übungen die übergebenen Athleten nicht mehr erreichen.
+    await snapshotExercisesOfCoach(coach._id);
   }
   if (token) await sendInvitationMail(coach, token, inviterName);
   return withCount(coach);

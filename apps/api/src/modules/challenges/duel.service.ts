@@ -56,6 +56,25 @@ async function assertDuelSlot(athleteId: string, message: string) {
   }
 }
 
+/** Neu erstellte Duelle je Herausforderer und Tag. Bremst das Fluten fremder Duell-Listen. */
+const MAX_DUELS_CREATED_PER_DAY = 30;
+
+/** Deckelt die Zahl neu erstellter Duelle im gleitenden 24-Stunden-Fenster. */
+async function assertDailyDuelBudget(athleteId: string) {
+  const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
+  const created = await ChallengeModel.countDocuments({
+    kind: "duel",
+    createdById: new Types.ObjectId(athleteId),
+    createdAt: { $gte: since },
+  });
+  if (created >= MAX_DUELS_CREATED_PER_DAY) {
+    throw new ConflictError(
+      `Du hast heute schon ${MAX_DUELS_CREATED_PER_DAY} Duelle gestartet. Versuch es morgen wieder.`,
+      "duel_daily_limit",
+    );
+  }
+}
+
 /**
  * Bei e1RM nur Übungen, die jeder kennen kann: aus dem globalen Katalog oder solche, die der
  * Herausforderer selbst schon trainiert hat. So lassen sich keine fremden Übungen erraten.
@@ -143,6 +162,7 @@ export async function createDuel(athleteId: string, input: CreateInput) {
   if (challenger?.email === input.email) {
     throw new BadRequestError("Du kannst dich nicht selbst herausfordern.", "duel_self");
   }
+  await assertDailyDuelBudget(athleteId);
   await assertDuelSlot(
     athleteId,
     `Du hast schon ${MAX_OPEN_DUELS} offene Duelle. Schließ eins ab oder warte, bis eine Einladung verfällt.`,
@@ -237,15 +257,26 @@ export async function acceptDuel(athleteId: string, id: string) {
 
 export async function declineDuel(athleteId: string, id: string) {
   const duel = await findInvitation(athleteId, id);
-  await ChallengeModel.updateOne(
+  const result = await ChallengeModel.updateOne(
     { _id: duel._id, "invite.status": "pending" },
     { $set: { "invite.status": "declined", "invite.respondedAt": new Date() } },
   );
+  // Parallele Ablehnungen (oder ein gleichzeitiges Annehmen) gewinnt nur eine. Sonst würde der
+  // Herausforderer je Anfrage eine Ablehnungs-Benachrichtigung bekommen.
+  if (result.modifiedCount === 0) {
+    throw new ConflictError("Auf diese Einladung hast du schon geantwortet.", "duel_not_pending");
+  }
+  // Bei einer Einladung per E-Mail kennt der Herausforderer den Gegner nicht. Dann keinen Namen
+  // melden, sonst bestätigt die Ablehnung Konto und Name einer Person, die den Kontakt ablehnt.
+  // Bei einer Revanche kennen sich beide bereits.
+  const title = duel.rematchOfId
+    ? `${await nameForChallenger(duel, athleteId)} hat abgelehnt`
+    : "Deine Einladung wurde abgelehnt";
   await notify([
     {
       userId: duel.createdById!,
       kind: "duel_declined",
-      title: `${await nameForChallenger(duel, athleteId)} hat abgelehnt`,
+      title,
       text: `${duel.title} · vielleicht beim nächsten Mal`,
       challengeId: duel._id,
     },
@@ -314,6 +345,7 @@ export async function rematchDuel(athleteId: string, id: string) {
   if (!opponent) {
     throw new ConflictError("Dein Gegner ist nicht mehr dabei.", "duel_opponent_gone");
   }
+  await assertDailyDuelBudget(athleteId);
   await assertDuelSlot(
     athleteId,
     `Du hast schon ${MAX_OPEN_DUELS} offene Duelle. Schließ erst eins ab.`,

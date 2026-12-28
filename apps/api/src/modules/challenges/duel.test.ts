@@ -10,6 +10,7 @@ import {
   type UpdateWorkoutRequest,
   type WorkoutLog,
 } from "@athletept/shared";
+import { Types } from "mongoose";
 import { describe, expect, it, vi } from "vitest";
 
 import { api, createAndLogin, createUser, login } from "../../../test/helpers";
@@ -264,9 +265,10 @@ describe("Duelle", () => {
       .post(`/api/v1/me/duels/${first.body.id}/decline`)
       .set("Authorization", lena.bearer);
     expect(declined.status).toBe(204);
+    // Bei einer Einladung per E-Mail verrät die Ablehnung weder Konto noch Namen des Gegners.
     expect((await notifications(max.bearer)).items[0]).toMatchObject({
       kind: "duel_declined",
-      title: "Lena B. hat abgelehnt",
+      title: "Deine Einladung wurde abgelehnt",
     });
     const again = await api()
       .post(`/api/v1/me/duels/${first.body.id}/accept`)
@@ -279,6 +281,56 @@ describe("Duelle", () => {
       .post(`/api/v1/me/duels/${first.body.id}/accept`)
       .set("Authorization", outsider.bearer);
     expect(foreign.status).toBe(404);
+  });
+
+  it("zeigt dem Coach die eingeladene Adresse eines offenen Duells nicht", async () => {
+    const { max, maxId, coachA } = await setup();
+    const created = await challenge(max.bearer, "lena@example.com");
+    expect(created.status).toBe(201);
+
+    // Der Athlet selbst (Herausforderer) sieht die von ihm eingegebene Adresse.
+    expect((await getDuel(max.bearer, created.body.id)).duel).toMatchObject({
+      invitedEmail: "lena@example.com",
+    });
+
+    // Sein Coach sieht dasselbe Duell, aber ohne die Adresse.
+    const teamA = await api()
+      .get("/api/v1/coach/challenges/duels")
+      .set("Authorization", coachA.bearer);
+    expect((teamA.body as TeamDuelListResponse).items).toEqual([
+      expect.objectContaining({
+        athleteId: maxId,
+        challenge: expect.objectContaining({
+          duel: expect.objectContaining({ invitedEmail: null }),
+        }),
+      }),
+    ]);
+  });
+
+  it("nennt bei einer abgelehnten Revanche wieder den Namen", async () => {
+    const { max, lena } = await setup();
+    const created = await challenge(max.bearer, "lena@example.com");
+    await api()
+      .post(`/api/v1/me/duels/${created.body.id}/accept`)
+      .set("Authorization", lena.bearer);
+    await api()
+      .post(`/api/v1/me/duels/${created.body.id}/give-up`)
+      .set("Authorization", max.bearer);
+
+    const rematch = await api()
+      .post(`/api/v1/me/duels/${created.body.id}/rematch`)
+      .set("Authorization", max.bearer);
+    expect(rematch.status).toBe(201);
+    const declined = await api()
+      .post(`/api/v1/me/duels/${rematch.body.id}/decline`)
+      .set("Authorization", lena.bearer);
+    expect(declined.status).toBe(204);
+
+    // Bei einer Revanche kennen sich beide bereits, daher wieder mit Namen.
+    const declinedNote = (await notifications(max.bearer)).items.find(
+      (n) => n.kind === "duel_declined",
+    );
+    expect(declinedNote?.title).toBe("Lena B. hat abgelehnt");
   });
 
   it("beendet beim Aufgeben, meldet Ergebnisse und bietet Revanche", async () => {
@@ -322,6 +374,14 @@ describe("Duelle", () => {
       opponentName: "Lena B.",
       invitedEmail: null,
     });
+
+    // Läuft die Revanche-Einladung ab, darf die Benachrichtigung die Konto-Adresse des Gegners
+    // nicht verraten, sondern nur seinen Anzeigenamen.
+    const later = new Date(Date.now() + 4 * 24 * 60 * 60 * 1000);
+    await runChallengeJob(later);
+    const expired = (await notifications(max.bearer)).items.find((n) => n.kind === "duel_expired");
+    expect(expired?.text).toContain("Lena B.");
+    expect(expired?.text).not.toContain("lena@example.com");
   });
 
   it("meldet, wer überholt wurde", async () => {
@@ -340,6 +400,26 @@ describe("Duelle", () => {
       (n) => n.kind === "challenge_overtaken",
     );
     expect(overtaken).toEqual([expect.objectContaining({ title: "Max M. hat dich überholt" })]);
+  });
+
+  it("meldet dasselbe Überholen nur einmal pro Tag", async () => {
+    const { max, lena, dayId, lenaDayId } = await setup();
+    const created = await challenge(max.bearer, "lena@example.com");
+    await api()
+      .post(`/api/v1/me/duels/${created.body.id}/accept`)
+      .set("Authorization", lena.bearer);
+    await completeWorkout(lena.bearer, lenaDayId);
+    await completeWorkout(max.bearer, dayId);
+    await completeWorkout(max.bearer, dayId); // Max überholt Lena -> 1. Benachrichtigung
+    // Lena zieht wieder vorbei, dann überholt Max erneut am selben Tag.
+    await completeWorkout(lena.bearer, lenaDayId);
+    await completeWorkout(lena.bearer, lenaDayId);
+    await completeWorkout(max.bearer, dayId);
+    await completeWorkout(max.bearer, dayId); // zweites Überholen -> entdoppelt
+    const overtaken = (await notifications(lena.bearer)).items.filter(
+      (n) => n.kind === "challenge_overtaken",
+    );
+    expect(overtaken).toHaveLength(1);
   });
 
   it("meldet Ergebnisse beendeter Challenges einmal", async () => {
@@ -494,5 +574,47 @@ describe("Duelle", () => {
     );
     // Max wird dadurch nicht nachträglich zum Sieger.
     expect((await getDuel(max.bearer, id)).me).toMatchObject({ rank: 2, achieved: false });
+  });
+});
+
+describe("Missbrauchsschutz bei Duellen", () => {
+  it("meldet eine Ablehnung bei parallelen Anfragen nur einmal", async () => {
+    const { max, lena } = await setup();
+    const created = await challenge(max.bearer, "lena@example.com");
+    const decline = () =>
+      api().post(`/api/v1/me/duels/${created.body.id}/decline`).set("Authorization", lena.bearer);
+
+    const [a, b] = await Promise.all([decline(), decline()]);
+    // Genau eine Anfrage gewinnt, die andere bekommt den Konflikt.
+    const statuses = [a.status, b.status].sort();
+    expect(statuses).toEqual([204, 409]);
+
+    const declined = (await notifications(max.bearer)).items.filter(
+      (n) => n.kind === "duel_declined",
+    );
+    expect(declined).toHaveLength(1);
+  });
+
+  it("begrenzt neu erstellte Duelle pro Tag", async () => {
+    const { max, maxId } = await setup();
+    // 30 bereits heute erstellte Duelle (ohne offene Einladung, zählen nicht als offen).
+    await ChallengeModel.insertMany(
+      Array.from({ length: 30 }, () => ({
+        kind: "duel",
+        title: "Meistes Volumen",
+        metric: "volume",
+        scoring: "ranking",
+        startDate: todayIsoDate(),
+        endDate: todayIsoDate(),
+        participantIds: [new Types.ObjectId(maxId)],
+        createdById: new Types.ObjectId(maxId),
+        invite: null,
+        durationDays: 7,
+      })),
+    );
+
+    const blocked = await challenge(max.bearer, "lena@example.com");
+    expect(blocked.status).toBe(409);
+    expect(blocked.body.code).toBe("duel_daily_limit");
   });
 });

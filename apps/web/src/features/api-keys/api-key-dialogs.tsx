@@ -230,6 +230,7 @@ export function ApiKeyAuditDialog({ apiKey, ...props }: Props & { apiKey: AdminA
                   <span className={entry.status >= 400 ? "text-danger" : "text-success"}>
                     {entry.status}
                   </span>
+                  {entry.aborted && <span className="text-muted">abgebrochen</span>}
                 </li>
               ))}
             </ul>

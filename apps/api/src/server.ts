@@ -4,6 +4,8 @@ import { connectDatabase, disconnectDatabase } from "./lib/db";
 import { logger } from "./lib/logger/logger";
 import { startApiKeyExpiryJob } from "./modules/api-keys/expiry-job";
 import { startChallengeJob } from "./modules/challenges/challenge-job";
+import { endOpenChallengesOfDisabledCoaches } from "./modules/challenges/challenge.service";
+import { backfillFormerCoachExerciseSnapshots } from "./modules/plans/plan.service";
 import { seedGlobalExercises } from "./modules/exercises/exercise-seed";
 import { ExerciseModel } from "./modules/exercises/exercise.model";
 import { backfillWorkoutStats } from "./modules/stats/exercise-stats.service";
@@ -16,6 +18,11 @@ async function main() {
   await seedGlobalExercises();
   // Idempotent: berechnet fehlende oder veraltete Trainingskennzahlen (Übungsanalyse).
   await backfillWorkoutStats();
+  // Idempotent: beendet offene Challenges bereits deaktivierter Coaches (klarer Schnitt für
+  // Übergaben vor diesem Stand).
+  await endOpenChallengesOfDisabledCoaches();
+  // Idempotent: schreibt Übungsdetails bereits deaktivierter Coaches in die Pläne fest.
+  await backfillFormerCoachExerciseSnapshots();
 
   const server = createApp().listen(env.PORT, () => {
     logger.info(`AthletePT API läuft auf Port ${env.PORT} (${env.NODE_ENV})`);

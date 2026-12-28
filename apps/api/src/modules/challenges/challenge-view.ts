@@ -302,12 +302,21 @@ export function shortName(name: string) {
   return last ? `${first} ${last[0]!.toUpperCase()}.` : (first ?? name);
 }
 
-/** Voller Name im eigenen Team und für sich selbst, sonst Spitzname bzw. gekürzt. */
-export function displayName(id: string, user: UserInfo, perspective: Perspective) {
+/**
+ * Voller Name im eigenen Team und für sich selbst, sonst Spitzname bzw. gekürzt. Mit
+ * `revealTeam = false` zählt die gemeinsame Coach-Zugehörigkeit nicht – nur man selbst und der
+ * eigene Coach bleiben voll. Für System-Runden, in denen Teilnehmer nur mit Spitznamen antreten.
+ */
+export function displayName(
+  id: string,
+  user: UserInfo,
+  perspective: Perspective,
+  revealTeam = true,
+) {
   const sameTeam =
     id === perspective.athleteId ||
     id === perspective.teamCoachId ||
-    (perspective.teamCoachId !== null && user.coachId === perspective.teamCoachId);
+    (revealTeam && perspective.teamCoachId !== null && user.coachId === perspective.teamCoachId);
   return sameTeam ? user.name : (user.nickname ?? shortName(user.name));
 }
 
@@ -335,7 +344,9 @@ function duelInfo(
     iAmChallenger,
     durationDays: challenge.durationDays ?? 0,
     expiresAt: invite.expiresAt.toISOString(),
-    invitedEmail: iAmChallenger && !inviteeKnown ? invite.email : null,
+    // Nur der Athlet selbst sieht die eingeladene Adresse, nicht sein Coach (dessen Perspektive
+    // setzt withEntries=false, benutzt aber die athleteId des Athleten).
+    invitedEmail: perspective.withEntries && iAmChallenger && !inviteeKnown ? invite.email : null,
     opponentName: nameOf(opponentId),
     gaveUpName: nameOf(challenge.gaveUpById?.toString() ?? null),
   };
@@ -367,12 +378,16 @@ export async function buildDetail(
     ...(challenge.invite?.athleteId ? [challenge.invite.athleteId] : []),
   ]);
 
+  // In System-Runden treten Teilnehmer mit Spitznamen an. Nur der Coach (seine Perspektive ohne
+  // eigene Einträge) sieht die Klarnamen seines Teams; ein Athlet sieht Mitstreiter per Spitzname.
+  const revealTeam = challenge.kind !== "system" || !perspective.withEntries;
+
   // Teilnehmer ohne Konto (gelöscht) fallen weg.
   const standings: ChallengeStanding[] = result.standings
     .filter((s) => users.has(s.athleteId))
     .map((s) => ({
       athleteId: s.athleteId,
-      name: displayName(s.athleteId, users.get(s.athleteId)!, perspective),
+      name: displayName(s.athleteId, users.get(s.athleteId)!, perspective, revealTeam),
       score: s.score,
       rank: s.rank,
       achieved: s.achieved,

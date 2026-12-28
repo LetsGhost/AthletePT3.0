@@ -290,6 +290,9 @@ function workoutInProgress() {
   );
 }
 
+/** Obergrenze an Protokollen je Athlet und Kalendertag (alle Status). Bremst Massenanlage. */
+const MAX_WORKOUTS_PER_DAY = 20;
+
 /** Übungen des Tages mit Vorgaben; vorbefüllt mit Plangewicht (sonst letztem Gewicht). */
 async function exercisesFromDay(
   athleteId: Types.ObjectId,
@@ -349,6 +352,15 @@ export async function startWorkout(
   const { plan, day } = await findActiveDay(athleteId, input.dayId);
   if (await WorkoutLogModel.exists({ athleteId, status: "in_progress" })) {
     throw workoutInProgress();
+  }
+  // Obergrenze an Protokollen je Athlet und Tag: Ein Athlet kann sich sonst mit frei datierten,
+  // erledigten Trainings unbegrenzt Logs anlegen und darüber die Neuberechnung von
+  // System-Challenges (die über die Logs aller Teilnehmer läuft) für alle Nutzer verteuern.
+  if ((await WorkoutLogModel.countDocuments({ athleteId, date })) >= MAX_WORKOUTS_PER_DAY) {
+    throw new ConflictError(
+      `Höchstens ${MAX_WORKOUTS_PER_DAY} Trainings pro Tag.`,
+      "workout_day_limit",
+    );
   }
   const athleteObjectId = new Types.ObjectId(athleteId);
   let created;
@@ -520,7 +532,13 @@ function applyInput(
       { path: "exercises", message: "Die Übungen passen nicht zu diesem Training" },
     ]);
   }
-  if (input.exercises.filter((x) => x.custom).length > MAX_CUSTOM_WORKOUT_EXERCISES) {
+  // Alle resultierenden spontanen Übungen zählen (ohne Planeintrag), nicht nur die Einträge mit
+  // `custom`: Eine bereits gespeicherte spontane Übung ohne `custom` würde sonst nicht mitgezählt.
+  const spontaneousCount = input.exercises.filter((entry) => {
+    const existing = stored.get(entry.id);
+    return existing ? !existing.planExerciseId : true;
+  }).length;
+  if (spontaneousCount > MAX_CUSTOM_WORKOUT_EXERCISES) {
     throw new ValidationError([
       {
         path: "exercises",
@@ -608,6 +626,22 @@ async function averageDurationMinutes(athleteId: string, log: CompletedLog) {
   const minutes = logs.map(durationMinutes).filter((m) => m !== null);
   if (minutes.length === 0) return null;
   return Math.round(minutes.reduce((sum, m) => sum + m, 0) / minutes.length);
+}
+
+/**
+ * Begrenzt die Abschluss-Antwort für API-Key-Zugriffe auf den zugesagten Scope: Challenge-Daten
+ * (fremde Rangliste, Teamwerte) bleiben weg, Bestwerte nur mit `stats:read`.
+ */
+export function restrictCompletionForApiKey(
+  result: CompleteWorkoutResponse,
+  auth: AuthContext,
+): CompleteWorkoutResponse {
+  if (!auth.apiKey) return result;
+  return {
+    ...result,
+    newRecords: auth.apiKey.scopes.includes("stats:read") ? result.newRecords : [],
+    challenges: [],
+  };
 }
 
 /** Speichert den letzten Stand, schließt das Training ab und meldet neue Bestwerte. */

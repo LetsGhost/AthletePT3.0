@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { ApiError } from "@/lib/http";
+import { useSession } from "@/features/auth/session";
 
 import { saveWorkout, workoutKeys } from "./api";
 import { draftFromLog, draftStorage, draftToRequest, type WorkoutDraft } from "./draft";
@@ -29,6 +30,9 @@ export function useWorkoutAutosave(log: WorkoutLog, draft: WorkoutDraft, enabled
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Konflikt oder abgelehnt: Jeder weitere Versuch scheitert gleich, also nur noch lokal sichern.
   const stuck = useRef(false);
+  // Abgeschlossen, verworfen oder nach Sitzungsende unmontiert: nichts mehr in den localStorage
+  // schreiben, sonst taucht ein eben gelöschter Entwurf durch eine laufende Anfrage wieder auf.
+  const closed = useRef(false);
   const latest = useRef(draft);
   useLayoutEffect(() => {
     latest.current = draft;
@@ -61,9 +65,9 @@ export function useWorkoutAutosave(log: WorkoutLog, draft: WorkoutDraft, enabled
         if (JSON.stringify(latest.current) === json) {
           draftStorage.remove(log.id);
           setState("saved");
-        } else {
+        } else if (!closed.current) {
           // Inzwischen Eingegebenes baut jetzt auf der neuen Revision auf, sonst verwirft der
-          // nächste Start den lokalen Stand.
+          // nächste Start den lokalen Stand. Nach clear()/Sitzungsende nichts mehr schreiben.
           draftStorage.write(log.id, { revision: saved.revision, draft: latest.current });
           setState("pending");
         }
@@ -122,9 +126,19 @@ export function useWorkoutAutosave(log: WorkoutLog, draft: WorkoutDraft, enabled
   /** Nach Abschließen oder Verwerfen: lokalen Puffer löschen, nichts mehr senden. */
   const clear = useCallback(() => {
     if (timer.current) clearTimeout(timer.current);
+    closed.current = true;
     lastSaved.current = JSON.stringify(latest.current);
     draftStorage.remove(log.id);
   }, [log.id]);
+
+  // Endet die Sitzung, während dieser Editor noch steht (z. B. Ablauf auf geteiltem Gerät), darf
+  // eine laufende Anfrage den gerade gelöschten Entwurf nicht neu schreiben. Bei normaler
+  // Navigation bleibt noch nicht Gesendetes dagegen erhalten.
+  useEffect(() => {
+    return () => {
+      if (useSession.getState().status !== "authenticated") closed.current = true;
+    };
+  }, []);
 
   return { state, flush, clear };
 }

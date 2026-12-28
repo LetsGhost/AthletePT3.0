@@ -9,7 +9,7 @@ import type {
   createPlanRequestSchema,
   updatePlanRequestSchema,
 } from "@athletept/shared";
-import type { ClientSession } from "mongoose";
+import { Types, type ClientSession } from "mongoose";
 import type { z } from "zod";
 
 import { withTransaction } from "../../lib/db";
@@ -17,6 +17,8 @@ import { ConflictError, NotFoundError } from "../../lib/errors";
 import { toWriteSourceDto, writeSource } from "../api-keys/write-source";
 import type { AuthContext } from "../../types/express";
 import { getAccessibleAthlete } from "../athletes/athlete-access";
+import { ExerciseModel } from "../exercises/exercise.model";
+import { UserModel } from "../users/user.model";
 import { assertComplete, buildContent, toContentDto, type PlanCatalog } from "./plan-content";
 import {
   TrainingPlanModel,
@@ -28,7 +30,78 @@ import {
 type CreateInput = z.output<typeof createPlanRequestSchema>;
 type UpdateInput = z.output<typeof updatePlanRequestSchema>;
 
-const creator = (plan: StoredPlan) => (plan.createdByCoachId ? "coach" : "athlete");
+const creator = (plan: Pick<StoredPlan, "createdByCoachId">) =>
+  plan.createdByCoachId ? "coach" : "athlete";
+
+/** Höchstzahl Pläne je Athlet (Entwürfe, aktiv und archiviert zusammen). Bremst Massenanlage. */
+const MAX_PLANS_PER_ATHLETE = 100;
+/** Höchstzahl gesicherter Versionen je Plan. Ältere werden beim Speichern entfernt. */
+const MAX_PLAN_VERSIONS = 50;
+
+/**
+ * Schreibt die Details der Übungen eines Coaches (Beschreibung, Ausführungshinweise, Video) fest in
+ * alle Pläne, die diese Übungen verwenden. Beim Coach-Wechsel aufgerufen: Danach erreichen spätere
+ * Änderungen des früheren Coaches an seinen Übungen die Pläne der übergebenen Athleten nicht mehr.
+ * Idempotent – ein schon vorhandener Snapshot bleibt. Gibt die Zahl der geänderten Pläne zurück.
+ */
+export async function snapshotExercisesOfCoach(coachId: Types.ObjectId | string): Promise<number> {
+  const exercises = await ExerciseModel.find(
+    { ownerCoachId: new Types.ObjectId(coachId.toString()) },
+    { description: 1, executionNotes: 1, videoUrl: 1 },
+  ).lean<
+    {
+      _id: Types.ObjectId;
+      description: string | null;
+      executionNotes: string | null;
+      videoUrl: string | null;
+    }[]
+  >();
+  if (exercises.length === 0) return 0;
+  const snapshots = new Map(
+    exercises.map((x) => [
+      x._id.toString(),
+      {
+        description: x.description ?? null,
+        executionNotes: x.executionNotes ?? null,
+        videoUrl: x.videoUrl ?? null,
+      },
+    ]),
+  );
+  const ids = exercises.map((x) => x._id);
+  const plans = await TrainingPlanModel.find({ "days.exercises.exerciseId": { $in: ids } });
+  let changed = 0;
+  for (const plan of plans) {
+    let planChanged = false;
+    for (const day of plan.days) {
+      for (const entry of day.exercises) {
+        const snapshot = snapshots.get(entry.exerciseId.toString());
+        if (snapshot && !entry.detailsSnapshot) {
+          entry.detailsSnapshot = snapshot;
+          planChanged = true;
+        }
+      }
+    }
+    if (planChanged) {
+      plan.markModified("days");
+      await plan.save();
+      changed += 1;
+    }
+  }
+  return changed;
+}
+
+/**
+ * Einmaliges Aufräumen beim Start (idempotent): schreibt die Übungsdetails bereits deaktivierter
+ * Coaches in die Pläne fest, die sie noch verwenden. Fängt Übergaben vor diesem Stand ab.
+ */
+export async function backfillFormerCoachExerciseSnapshots(): Promise<number> {
+  const disabled = await UserModel.find({ role: "coach", status: "disabled" }, { _id: 1 }).lean<
+    { _id: Types.ObjectId }[]
+  >();
+  let changed = 0;
+  for (const coach of disabled) changed += await snapshotExercisesOfCoach(coach._id);
+  return changed;
+}
 
 async function toPlanDto(plan: StoredPlan, catalog: PlanCatalog | null): Promise<Plan> {
   return {
@@ -45,14 +118,17 @@ async function toPlanDto(plan: StoredPlan, catalog: PlanCatalog | null): Promise
   };
 }
 
-function toSummary(plan: StoredPlan): PlanSummary {
+/** Plan-Kopf ohne `days` plus die in der DB berechnete Tagezahl (siehe listPlans). */
+type PlanHeader = Omit<StoredPlan, "days"> & { dayCount: number };
+
+function toSummary(plan: PlanHeader): PlanSummary {
   return {
     id: plan._id.toString(),
     name: plan.name,
     status: plan.status,
     type: plan.type,
     createdBy: creator(plan),
-    dayCount: plan.days.length,
+    dayCount: plan.dayCount,
     lastWriteVia: toWriteSourceDto(plan.lastWriteVia),
     activatedAt: plan.activatedAt?.toISOString() ?? null,
     archivedAt: plan.archivedAt?.toISOString() ?? null,
@@ -106,7 +182,13 @@ const statusOrder: Record<PlanStatus, number> = { active: 0, draft: 1, archived:
 
 export async function listPlans(auth: AuthContext, athleteId: string): Promise<PlanListResponse> {
   await planAccess(auth, athleteId);
-  const plans = await TrainingPlanModel.find({ athleteId }).lean<StoredPlan[]>();
+  // Nur der Kopf je Plan, die Tagezahl wird in der DB berechnet. So lädt die Liste nicht den
+  // vollständigen Inhalt aller Pläne (der je Plan groß sein kann).
+  const plans = await TrainingPlanModel.aggregate<PlanHeader>([
+    { $match: { athleteId: new Types.ObjectId(athleteId) } },
+    { $addFields: { dayCount: { $size: { $ifNull: ["$days", []] } } } },
+    { $project: { days: 0 } },
+  ]);
   plans.sort(
     (a, b) =>
       statusOrder[a.status] - statusOrder[b.status] ||
@@ -123,6 +205,13 @@ export async function getPlan(auth: AuthContext, athleteId: string, planId: stri
 /** Neue Pläne sind Entwürfe. Der Athlet sieht sie erst nach dem Aktivieren. */
 export async function createPlan(auth: AuthContext, athleteId: string, input: CreateInput) {
   const { catalog, actingCoachId } = await planAccess(auth, athleteId);
+  const existing = await TrainingPlanModel.countDocuments({ athleteId });
+  if (existing >= MAX_PLANS_PER_ATHLETE) {
+    throw new ConflictError(
+      `Höchstens ${MAX_PLANS_PER_ATHLETE} Pläne je Athlet. Archivierte zuerst löschen.`,
+      "plan_limit",
+    );
+  }
   const content = await buildContent(catalog, input, null);
   const created = await TrainingPlanModel.create({
     athleteId,
@@ -181,6 +270,19 @@ export async function updatePlan(
         ],
         { session },
       );
+      // Nur die jüngsten MAX_PLAN_VERSIONS behalten, damit die Historie nicht unbegrenzt wächst.
+      const excess = await TrainingPlanVersionModel.find({ planId: plan._id })
+        .sort({ revision: -1 })
+        .skip(MAX_PLAN_VERSIONS)
+        .select({ _id: 1 })
+        .session(session)
+        .lean<{ _id: Types.ObjectId }[]>();
+      if (excess.length > 0) {
+        await TrainingPlanVersionModel.deleteMany(
+          { _id: { $in: excess.map((v) => v._id) } },
+          { session },
+        );
+      }
     }
     const result = await TrainingPlanModel.updateOne(
       { _id: plan._id, revision: input.revision },
@@ -256,14 +358,29 @@ export async function listVersions(
   planId: string,
 ): Promise<PlanVersionListResponse> {
   const { plan } = await findPlan(auth, athleteId, planId);
-  const versions = await TrainingPlanVersionModel.find({ planId: plan._id })
-    .sort({ revision: -1 })
-    .lean<StoredPlanVersion[]>();
+  // Tagezahl in der DB berechnen, statt den vollständigen Inhalt jeder Version zu laden.
+  const versions = await TrainingPlanVersionModel.aggregate<{
+    revision: number;
+    name: string;
+    dayCount: number;
+    replacedAt: Date;
+  }>([
+    { $match: { planId: plan._id } },
+    { $sort: { revision: -1 } },
+    {
+      $project: {
+        revision: 1,
+        name: 1,
+        replacedAt: 1,
+        dayCount: { $size: { $ifNull: ["$days", []] } },
+      },
+    },
+  ]);
   return {
     items: versions.map((version) => ({
       revision: version.revision,
       name: version.name,
-      dayCount: version.days.length,
+      dayCount: version.dayCount,
       replacedAt: version.replacedAt.toISOString(),
     })),
   };

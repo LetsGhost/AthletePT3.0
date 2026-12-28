@@ -14,6 +14,17 @@ export interface StoredSet {
   rir: number | null;
 }
 
+/**
+ * Festgeschriebene Übungsdetails im Plan. Wird beim Coach-Wechsel aus der damaligen Übung des
+ * früheren Coaches kopiert, damit dessen spätere Änderungen an der Übung den Plan nicht mehr
+ * erreichen. `null`: Details kommen weiter live aus dem Katalog.
+ */
+export interface ExerciseDetailsSnapshot {
+  description: string | null;
+  executionNotes: string | null;
+  videoUrl: string | null;
+}
+
 export interface StoredPlanExercise {
   _id: Types.ObjectId;
   exerciseId: Types.ObjectId;
@@ -21,6 +32,7 @@ export interface StoredPlanExercise {
   restSeconds: number | null;
   notes: string | null;
   sets: StoredSet[];
+  detailsSnapshot: ExerciseDetailsSnapshot | null;
 }
 
 export interface StoredWarmupItem {
@@ -62,12 +74,22 @@ const setSchema = new Schema(
   { _id: false },
 );
 
+const detailsSnapshotSchema = new Schema(
+  {
+    description: nullableString,
+    executionNotes: nullableString,
+    videoUrl: nullableString,
+  },
+  { _id: false },
+);
+
 const planExerciseSchema = new Schema({
   exerciseId: { type: Schema.Types.ObjectId, ref: "Exercise", required: true },
   exerciseName: { type: String, required: true },
   restSeconds: nullableNumber,
   notes: nullableString,
   sets: { type: [setSchema], default: [] },
+  detailsSnapshot: { type: detailsSnapshotSchema, default: null },
 });
 
 const warmupItemSchema = new Schema({

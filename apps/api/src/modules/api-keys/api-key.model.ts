@@ -73,6 +73,8 @@ const apiKeyAuditSchema = new Schema({
   method: { type: String, required: true },
   path: { type: String, required: true },
   status: { type: Number, required: true },
+  /** Verbindung vor der fertigen Antwort abgebrochen: Status sagt dann nichts über den Ausgang. */
+  aborted: { type: Boolean, required: true, default: false },
   createdAt: { type: Date, required: true, default: Date.now },
 });
 

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import type { AuthResponse } from "@athletept/shared";
-import type { Types } from "mongoose";
+import type { ClientSession, Types } from "mongoose";
 
 import { env } from "../../config/env";
 import { withTransaction } from "../../lib/db";
@@ -42,11 +42,13 @@ export async function issueSession(
 ): Promise<IssuedSession> {
   const refreshToken = generateToken();
   const refreshExpiresAt = new Date(Date.now() + env.REFRESH_TOKEN_TTL_DAYS * 24 * 60 * 60 * 1000);
+  const tokenVersion = user.tokenVersion ?? 0;
 
   await SessionModel.create({
     userId: user._id,
     tokenHash: hashToken(refreshToken),
     familyId,
+    tokenVersion,
     expiresAt: refreshExpiresAt,
     userAgent: meta.userAgent?.slice(0, 300) ?? null,
   });
@@ -55,7 +57,7 @@ export async function issueSession(
     accessToken: signAccessToken({
       userId: user._id.toString(),
       role: user.role,
-      tokenVersion: user.tokenVersion ?? 0,
+      tokenVersion,
     }),
     expiresIn: env.ACCESS_TOKEN_TTL_SECONDS,
     user: toUserDto(user),
@@ -100,11 +102,23 @@ export async function refresh(refreshToken: string, meta: ClientMeta) {
       userId: session.userId.toString(),
     });
     await revokeFamily(session.familyId);
+    // Wiederverwendung eines rotierten Tokens deutet auf Diebstahl: tokenVersion erhöhen, damit
+    // auch ein bereits aus dem gestohlenen Token gelöstes Access-Token sofort ungültig wird und
+    // nicht erst nach Ablauf (bis zu 60 min).
+    await UserModel.updateOne({ _id: session.userId }, { $inc: { tokenVersion: 1 } });
     throw new UnauthorizedError("Sitzung abgelaufen", "session_expired");
   }
 
   const user = await UserModel.findById(session.userId);
   if (!user || user.status !== "active") {
+    await revokeFamily(session.familyId);
+    throw new UnauthorizedError("Sitzung abgelaufen", "session_expired");
+  }
+
+  // Die Sitzung muss noch zur aktuellen tokenVersion des Users passen. So wird eine Sitzung, die
+  // im Rennen mit einem Passwortwechsel/-Reset (der tokenVersion erhöht) erzeugt wurde, hier nicht
+  // mehr erneuert. Die bei einem Wechsel bewusst ausgenommene Familie wird dort mitgezogen.
+  if ((session.tokenVersion ?? 0) !== (user.tokenVersion ?? 0)) {
     await revokeFamily(session.familyId);
     throw new UnauthorizedError("Sitzung abgelaufen", "session_expired");
   }
@@ -137,16 +151,38 @@ async function revokeFamily(familyId: string) {
  * Beendet alle Sitzungen eines Users, optional mit Ausnahme der aktuellen. Macht außerdem alle
  * ausgestellten Access-Tokens ungültig; die ausgenommene Sitzung holt sich per Refresh ein neues.
  */
-export async function revokeAllSessions(userId: Types.ObjectId | string, exceptToken?: string) {
-  const filter: Record<string, unknown> = { userId, revokedAt: null };
+export async function revokeAllSessions(
+  userId: Types.ObjectId | string,
+  exceptToken?: string,
+  session?: ClientSession,
+) {
+  let exceptFamilyId: string | undefined;
   if (exceptToken) {
-    const current = await SessionModel.findOne({ tokenHash: hashToken(exceptToken) });
-    if (current) filter.familyId = { $ne: current.familyId };
+    const current = await SessionModel.findOne({ tokenHash: hashToken(exceptToken) }).session(
+      session ?? null,
+    );
+    if (current) exceptFamilyId = current.familyId;
   }
+  const filter: Record<string, unknown> = { userId, revokedAt: null };
+  if (exceptFamilyId) filter.familyId = { $ne: exceptFamilyId };
+
   // Erst die Sitzungen, dann die Tokens: Ein abgewiesener Client kann sich so nicht mehr
   // zwischendurch per Refresh ein Token mit der neuen Version holen.
-  await SessionModel.updateMany(filter, { revokedAt: new Date() });
-  await UserModel.updateOne({ _id: userId }, { $inc: { tokenVersion: 1 } });
+  await SessionModel.updateMany(filter, { revokedAt: new Date() }, { session });
+  const updated = await UserModel.findOneAndUpdate(
+    { _id: userId },
+    { $inc: { tokenVersion: 1 } },
+    { returnDocument: "after", session },
+  );
+  // Die ausgenommene Familie (aktuelles Gerät) muss die neue Version übernehmen, sonst würde ihr
+  // Refresh an der Versionsprüfung scheitern.
+  if (exceptFamilyId) {
+    await SessionModel.updateMany(
+      { userId, familyId: exceptFamilyId, revokedAt: null },
+      { tokenVersion: updated?.tokenVersion ?? 0 },
+      { session },
+    );
+  }
 }
 
 export async function getCurrentUser(userId: string) {
@@ -181,12 +217,16 @@ export async function changePassword(
     "Das aktuelle Passwort ist falsch",
   );
 
-  user.passwordHash = await hashPassword(newPassword);
-  await user.save();
-  // Ein offener Reset-Link würde das neue Passwort sonst noch überschreiben können.
-  await UserTokenModel.deleteMany({ userId: user._id, type: "password_reset" });
-  // Andere Geräte abmelden, das aktuelle bleibt angemeldet.
-  await revokeAllSessions(user._id, currentRefreshToken);
+  const passwordHash = await hashPassword(newPassword);
+  // Passwort schreiben, offene Reset-Links entwerten und Sitzungen widerrufen in einer Transaktion:
+  // Ein Teilabbruch darf nicht das neue Passwort setzen und zugleich alte Sitzungen gültig lassen.
+  await withTransaction(async (session) => {
+    await UserModel.updateOne({ _id: user._id }, { passwordHash }, { session });
+    // Ein offener Reset-Link würde das neue Passwort sonst noch überschreiben können.
+    await UserTokenModel.deleteMany({ userId: user._id, type: "password_reset" }, { session });
+    // Andere Geräte abmelden, das aktuelle bleibt angemeldet.
+    await revokeAllSessions(user._id, currentRefreshToken, session);
+  });
 }
 
 /** Athlet löscht sein Konto selbst, sofort und mit allen Daten (DSGVO). */

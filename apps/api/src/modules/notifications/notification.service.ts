@@ -16,6 +16,7 @@ export interface NewNotification {
   title: string;
   text: string;
   challengeId?: Types.ObjectId | string | null;
+  senderId?: Types.ObjectId | string | null;
 }
 
 /**
@@ -26,7 +27,11 @@ export async function notify(notifications: readonly NewNotification[]) {
   if (notifications.length === 0) return;
   try {
     await NotificationModel.insertMany(
-      notifications.map((n) => ({ ...n, challengeId: n.challengeId ?? null })),
+      notifications.map((n) => ({
+        ...n,
+        challengeId: n.challengeId ?? null,
+        senderId: n.senderId ?? null,
+      })),
     );
   } catch (error) {
     logger.error("Benachrichtigungen konnten nicht gespeichert werden", {

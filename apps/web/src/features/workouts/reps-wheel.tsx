@@ -45,6 +45,7 @@ export function RepsWheelField({
   const drag = useRef<{ y: number; p: number; last: number } | null>(null);
   const moved = useRef(false);
   const inputRef = useRef<HTMLInputElement>(null);
+  const fieldRef = useRef<HTMLSpanElement>(null);
   const wheelRef = useRef<HTMLDivElement>(null);
 
   function write(p: number) {
@@ -113,8 +114,9 @@ export function RepsWheelField({
     if (!isOpen || !wheel) return;
     lockSelection(true);
     wheel.focus({ preventScroll: true });
-    // Während des Ziehens darf die Seite nicht mitscrollen (React-onWheel ist passiv).
+    // Auch beim Drehen im offenen Rad darf die Seite nicht mitscrollen.
     const noScroll = (e: TouchEvent) => drag.current && e.preventDefault();
+    // Nicht über React, dort ist onWheel passiv.
     const turn = (e: WheelEvent) => onWheelTurn(e);
     const end = () => onDragEnd();
     wheel.addEventListener("wheel", turn, { passive: false });
@@ -134,16 +136,44 @@ export function RepsWheelField({
 
   useEffect(() => cancelHold, []);
 
+  // Von Anfang an und nicht passiv: Safari beachtet preventDefault nur bei Listenern, die schon
+  // vor der Berührung da waren.
+  useEffect(() => {
+    const field = fieldRef.current;
+    if (!field) return;
+    // Im fokussierten Feld zeigt iOS beim Halten sonst die Lupe zum Setzen des Cursors.
+    const start = (e: TouchEvent) => {
+      if (document.activeElement === inputRef.current) e.preventDefault();
+    };
+    const move = (e: TouchEvent) => {
+      if (drag.current && e.cancelable) e.preventDefault();
+    };
+    field.addEventListener("touchstart", start, { passive: false });
+    field.addEventListener("touchmove", move, { passive: false });
+    return () => {
+      field.removeEventListener("touchstart", start);
+      field.removeEventListener("touchmove", move);
+    };
+  }, []);
+
+  /** Am Handy landet das Tippen auf der Hülle statt im Eingabefeld, siehe unten. */
+  function focusInput() {
+    const input = inputRef.current;
+    if (isOpen || !input || document.activeElement === input) return;
+    input.focus();
+    input.setSelectionRange(input.value.length, input.value.length);
+  }
+
   const center = pick ? Math.round(pick.p) : 0;
 
   return (
     <span className="relative block">
-      <input
-        {...inputProps}
-        ref={inputRef}
-        value={value}
-        className={cn(className, "[-webkit-touch-callout:none]", isOpen && "border-accent")}
-        onChange={(e) => onValueChange(e.target.value)}
+      {/* Am Touchscreen nimmt die nicht markierbare Hülle die Berührung an. Läge der Finger direkt
+          auf dem Eingabefeld, würde iOS beim Halten die Lupe zeigen und kurz die Tastatur öffnen. */}
+      <span
+        ref={fieldRef}
+        role="presentation"
+        className="block touch-manipulation select-none [-webkit-touch-callout:none]"
         onPointerDown={(e) => {
           if (e.button !== 0) return;
           cancelHold();
@@ -159,7 +189,16 @@ export function RepsWheelField({
         onPointerCancel={cancelHold}
         onPointerLeave={cancelHold}
         onContextMenu={(e) => e.preventDefault()}
-      />
+        onClick={focusInput}
+      >
+        <input
+          {...inputProps}
+          ref={inputRef}
+          value={value}
+          className={cn(className, "pointer-coarse:pointer-events-none", isOpen && "border-accent")}
+          onChange={(e) => onValueChange(e.target.value)}
+        />
+      </span>
       {pick && (
         <>
           <div

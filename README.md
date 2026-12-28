@@ -135,6 +135,8 @@ docker exec -it athletept3-api node dist/scripts/create-sysadmin.js --email du@e
 
 Neue Version: Images laden, Tags in `.env` setzen, `docker compose -f docker-compose.app.yml up -d`. Proxy und certbot laufen weiter.
 
+Mit Rollback geht es über `./deploy.sh --load <archiv> --name api --name web`. Laufen danach alle Dienste und der Proxy, löscht das Skript alte Versionen der ausgerollten Dienste und alle Images ohne Tag auf dem Server (`docker image prune`). Es bleiben die laufende Version und `previous` für den Rollback von Hand. Schlägt der Deploy fehl, wird nichts gelöscht.
+
 - `deploy/.env.example`: alle Werte für den Betrieb (u. a. `TRUST_PROXY=1`, `APP_URL` mit https, Resend, `DOMAIN`).
 - `deploy/nginx/proxy.conf.template`: Konfiguration des Proxys (TLS, Routing, HSTS, ACME-Prüfung). `${DOMAIN}` setzt das nginx-Image beim Start ein. Zertifikate liegen in `deploy/certbot/` (nicht im Git).
 - `deploy/nginx/web.conf`: nginx im Web-Container (SPA-Fallback, Caching: Assets 1 Jahr, `index.html` nie, gzip). Sicherheits-Header inkl. CSP in `security-headers.conf`. Die Web-App kommt ohne Inline-Skripte und ohne `eval` aus (`apps/web/src/zod-config.ts`).
@@ -169,4 +171,5 @@ docker compose -f docker-compose.app.yml up -d            # API mit den neuen Zu
 - **Installierbar (PWA):** `public/manifest.webmanifest` und ein Service Worker (`sw/service-worker.js`, beim Build zu `/sw.js` mit Dateiliste und Version, siehe `vite.config.ts`). Er cacht nur die App selbst, nie API-Antworten; die App startet so auch ohne Netz. Nur im Produktions-Build aktiv. Icons in `public/` sind aus `app-icon.svg` gerendert (maskable mit Rand für Android, `apple-touch-icon.png` für iOS).
 - **Formulare:** react-hook-form mit den zod-Schemas aus `@athletept/shared`. Feldfehler der API werden per `applyApiErrors` am Feld angezeigt.
 - **Zahlenrad im Training:** Gedrückthalten (420 ms) des Wdh.-Felds öffnet `RepsWheelField` (`features/workouts/reps-wheel.tsx`) direkt auf dem Feld (0–100). Der Wert wird beim Drehen sofort ins Feld geschrieben, Escape stellt den alten Wert wieder her. Tippen öffnet weiter die Tastatur.
+- **Bildschirmtastatur:** `useKeyboardOpen` (`src/lib/use-keyboard-open.ts`, einmal in `AppShell`) erkennt sie an der geschrumpften sichtbaren Höhe bei fokussiertem Textfeld und setzt an `<html>` `data-keyboard-open` sowie `--keyboard-height`/`--keyboard-inset`. Die Tab-Leiste ist dann ausgeblendet; am unteren Rand fixierte Elemente (Pausen-Timer, `Dialog`) rücken damit über die Tastatur. `useKeepFieldVisible` scrollt das aktive Feld über Tastatur und Timer.
 - **Tests:** Vitest + Testing Library + MSW (`src/test`).

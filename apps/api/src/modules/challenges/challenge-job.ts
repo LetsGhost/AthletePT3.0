@@ -1,7 +1,7 @@
 import { badgeTierLabels, tierFor, todayIsoDate } from "@athletept/shared";
 import { logger } from "../../lib/logger/logger";
 import { notify, type NewNotification } from "../notifications/notification.service";
-import { displayName, freezeResult, usersOf } from "./challenge-view";
+import { athletePerspective, displayName, freezeResult, usersOf } from "./challenge-view";
 import { ChallengeModel, type StoredChallenge } from "./challenge.model";
 import { ensureSystemRounds } from "./system.service";
 import { WorkoutLogModel } from "../workouts/workout-log.model";
@@ -24,13 +24,28 @@ async function expireInvites(now: Date) {
       { $set: { "invite.status": "expired" } },
     );
     if (result.modifiedCount === 0 || !duel.createdById) continue;
-    // Nur die Adresse, die der Herausforderer selbst eingegeben hat: verrät kein Konto.
+    // Bei einer Revanche hat der Server die Konto-Adresse des Gegners eingetragen, nicht der
+    // Nutzer. Diese darf nicht in die Benachrichtigung, sonst verrät sie das Konto (über Mandanten
+    // hinweg). Dann den Anzeigenamen aus Sicht des Herausforderers verwenden; sonst die vom
+    // Herausforderer selbst eingegebene Adresse.
+    let who = duel.invite!.email;
+    if (duel.rematchOfId) {
+      const opponentId = duel.invite!.athleteId?.toString() ?? null;
+      if (opponentId) {
+        const perspective = await athletePerspective(duel.createdById.toString());
+        const users = await usersOf([opponentId]);
+        const info = users.get(opponentId);
+        who = info ? displayName(opponentId, info, perspective) : "Dein Gegner";
+      } else {
+        who = "Dein Gegner";
+      }
+    }
     await notify([
       {
         userId: duel.createdById,
         kind: "duel_expired",
         title: "Einladung verfallen",
-        text: `${duel.title} · ${duel.invite!.email} hat nicht reagiert`,
+        text: `${duel.title} · ${who} hat nicht reagiert`,
         challengeId: duel._id,
       },
     ]);

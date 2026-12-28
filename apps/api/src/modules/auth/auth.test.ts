@@ -244,6 +244,21 @@ describe("POST /auth/change-password", () => {
     ).toBe(401);
     await expect(login(user.email, "ein-neues-passwort")).resolves.toBeDefined();
   });
+
+  it("erneuert keine Sitzung mehr, deren tokenVersion veraltet ist (Rennen mit Passwortwechsel)", async () => {
+    const { user, cookie } = await createAndLogin();
+    // Simuliert das Rennen: Die Sitzung wurde mit der alten tokenVersion erzeugt, während ein
+    // Passwortwechsel die Version des Users bereits erhöht hat.
+    await UserModel.updateOne({ _id: user._id }, { $inc: { tokenVersion: 1 } });
+
+    const res = await api().post("/api/v1/auth/refresh").set("Cookie", cookie);
+
+    expect(res.status).toBe(401);
+    expect(res.body.code).toBe("session_expired");
+    // Die Familie ist danach widerrufen.
+    const session = await SessionModel.findOne({ userId: user._id });
+    expect(session?.revokedAt).not.toBeNull();
+  });
 });
 
 describe("Sofortiger Widerruf von Access-Tokens", () => {
@@ -298,6 +313,20 @@ describe("Sofortiger Widerruf von Access-Tokens", () => {
     const refreshed = await api().post("/api/v1/auth/refresh").set("Cookie", cookie);
     expect(refreshed.status).toBe(200);
     expect((await me(`Bearer ${refreshed.body.accessToken as string}`)).status).toBe(200);
+  });
+
+  it("entwertet Access-Tokens sofort, wenn Token-Diebstahl erkannt wird", async () => {
+    const { bearer, cookie } = await createAndLogin();
+    const first = await api().post("/api/v1/auth/refresh").set("Cookie", cookie);
+    expect(first.status).toBe(200);
+    // Rotation aus dem Kulanzfenster schieben, dann das alte Cookie wiederverwenden (Diebstahl).
+    await SessionModel.updateMany(
+      { rotatedAt: { $ne: null } },
+      { rotatedAt: new Date(Date.now() - 60_000) },
+    );
+    expect((await api().post("/api/v1/auth/refresh").set("Cookie", cookie)).status).toBe(401);
+    // Das ursprüngliche Access-Token gilt danach nicht mehr bis zum Ablauf, sondern sofort nicht.
+    expect((await me(bearer)).body.code).toBe("token_revoked");
   });
 
   it("weist Tokens ab, deren Rolle nicht mehr stimmt", async () => {
