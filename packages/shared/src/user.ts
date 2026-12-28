@@ -49,7 +49,10 @@ export const personNameSchema = z
   .max(100)
   // Steuerzeichen wie Zeilenumbrüche landen sonst im Klartext-Teil von Mails.
   .regex(/^\P{Cc}*$/u, "Der Name darf keine Zeilenumbrüche oder Steuerzeichen enthalten")
-  .refine((value) => !linkLikeName.test(value), "Der Name darf keinen Link oder keine Domain enthalten");
+  .refine(
+    (value) => !linkLikeName.test(value),
+    "Der Name darf keinen Link oder keine Domain enthalten",
+  );
 
 /** Öffentliche Darstellung eines Users. Enthält nie Passwort-Daten. */
 export const userSchema = z.object({

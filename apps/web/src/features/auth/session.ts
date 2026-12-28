@@ -179,6 +179,9 @@ export async function logout() {
 
 /** Wird vom API-Client aufgerufen, wenn die Sitzung endgültig ungültig ist. */
 export function sessionExpired() {
+  // Auch ohne ausdrücklichen Logout: Trainingsentwürfe mit Gesundheitsdaten nicht auf dem Gerät
+  // liegen lassen, wenn die Sitzung endgültig endet (geteilte Geräte).
+  clearWorkoutStorage();
   clearSession();
 }
 
