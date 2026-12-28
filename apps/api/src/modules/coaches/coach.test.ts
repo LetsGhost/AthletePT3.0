@@ -5,6 +5,7 @@ import { api, createAndLogin, createUser, lastMailTo, login } from "../../../tes
 import { sentMails } from "../../lib/mail/mailer";
 import { endOpenChallengesOfDisabledCoaches } from "../challenges/challenge.service";
 import { ChallengeModel } from "../challenges/challenge.model";
+import { ExerciseModel } from "../exercises/exercise.model";
 import { UserModel } from "../users/user.model";
 
 async function sysadmin() {
@@ -334,6 +335,55 @@ describe("Coach sperren mit Übergabe der Athleten", () => {
     expect(challenge?.endedEarly).toBe(true);
     expect(challenge?.endDate).toBe(todayIsoDate());
     expect(challenge?.resultNotifiedAt).not.toBeNull();
+  });
+
+  it("schreibt beim Übergeben die Übungsdetails des alten Coaches fest", async () => {
+    const admin = await sysadmin();
+    const coachA = await createAndLogin({ role: "coach", name: "Clara Coach" });
+    const coachB = await createAndLogin({ role: "coach", name: "Bernd", athleteQuota: 3 });
+    const athlete = await createUser({ role: "athlete", coachId: coachA.user._id });
+
+    const exercise = await api()
+      .post("/api/v1/exercises")
+      .set("Authorization", coachA.bearer)
+      .send({
+        name: "Kniebeuge",
+        category: "compound",
+        equipment: "barbell",
+        primaryMuscles: ["quads"],
+        description: "alte Beschreibung",
+      });
+    const plan = await api()
+      .post(`/api/v1/athletes/${athlete.id}/plans`)
+      .set("Authorization", coachA.bearer)
+      .send({
+        name: "Block 1",
+        days: [
+          {
+            name: "Tag A",
+            exercises: [{ exerciseId: exercise.body.id, sets: [{ kind: "working", repsMin: 5 }] }],
+          },
+        ],
+      });
+    const planId = plan.body.id as string;
+
+    await disable(admin.bearer, coachA.user.id, { reassignToCoachId: coachB.user.id }).expect(200);
+
+    // Der frühere Coach ändert seine Übung nachträglich.
+    await ExerciseModel.updateOne(
+      { _id: exercise.body.id },
+      { $set: { description: "neue Beschreibung" } },
+    );
+
+    // Der neue Coach sieht im Plan weiter die festgeschriebene alte Beschreibung.
+    const view = await api()
+      .get(`/api/v1/athletes/${athlete.id}/plans/${planId}`)
+      .set("Authorization", coachB.bearer)
+      .expect(200);
+    const info = (view.body.exercises as { id: string; description: string | null }[]).find(
+      (e) => e.id === (exercise.body.id as string),
+    );
+    expect(info?.description).toBe("alte Beschreibung");
   });
 
   it("räumt beim Start offene Challenges bereits gesperrter Coaches auf", async () => {

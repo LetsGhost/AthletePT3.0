@@ -17,6 +17,8 @@ import { ConflictError, NotFoundError } from "../../lib/errors";
 import { toWriteSourceDto, writeSource } from "../api-keys/write-source";
 import type { AuthContext } from "../../types/express";
 import { getAccessibleAthlete } from "../athletes/athlete-access";
+import { ExerciseModel } from "../exercises/exercise.model";
+import { UserModel } from "../users/user.model";
 import { assertComplete, buildContent, toContentDto, type PlanCatalog } from "./plan-content";
 import {
   TrainingPlanModel,
@@ -35,6 +37,71 @@ const creator = (plan: Pick<StoredPlan, "createdByCoachId">) =>
 const MAX_PLANS_PER_ATHLETE = 100;
 /** Höchstzahl gesicherter Versionen je Plan. Ältere werden beim Speichern entfernt. */
 const MAX_PLAN_VERSIONS = 50;
+
+/**
+ * Schreibt die Details der Übungen eines Coaches (Beschreibung, Ausführungshinweise, Video) fest in
+ * alle Pläne, die diese Übungen verwenden. Beim Coach-Wechsel aufgerufen: Danach erreichen spätere
+ * Änderungen des früheren Coaches an seinen Übungen die Pläne der übergebenen Athleten nicht mehr.
+ * Idempotent – ein schon vorhandener Snapshot bleibt. Gibt die Zahl der geänderten Pläne zurück.
+ */
+export async function snapshotExercisesOfCoach(coachId: Types.ObjectId | string): Promise<number> {
+  const exercises = await ExerciseModel.find(
+    { ownerCoachId: new Types.ObjectId(coachId.toString()) },
+    { description: 1, executionNotes: 1, videoUrl: 1 },
+  ).lean<
+    {
+      _id: Types.ObjectId;
+      description: string | null;
+      executionNotes: string | null;
+      videoUrl: string | null;
+    }[]
+  >();
+  if (exercises.length === 0) return 0;
+  const snapshots = new Map(
+    exercises.map((x) => [
+      x._id.toString(),
+      {
+        description: x.description ?? null,
+        executionNotes: x.executionNotes ?? null,
+        videoUrl: x.videoUrl ?? null,
+      },
+    ]),
+  );
+  const ids = exercises.map((x) => x._id);
+  const plans = await TrainingPlanModel.find({ "days.exercises.exerciseId": { $in: ids } });
+  let changed = 0;
+  for (const plan of plans) {
+    let planChanged = false;
+    for (const day of plan.days) {
+      for (const entry of day.exercises) {
+        const snapshot = snapshots.get(entry.exerciseId.toString());
+        if (snapshot && !entry.detailsSnapshot) {
+          entry.detailsSnapshot = snapshot;
+          planChanged = true;
+        }
+      }
+    }
+    if (planChanged) {
+      plan.markModified("days");
+      await plan.save();
+      changed += 1;
+    }
+  }
+  return changed;
+}
+
+/**
+ * Einmaliges Aufräumen beim Start (idempotent): schreibt die Übungsdetails bereits deaktivierter
+ * Coaches in die Pläne fest, die sie noch verwenden. Fängt Übergaben vor diesem Stand ab.
+ */
+export async function backfillFormerCoachExerciseSnapshots(): Promise<number> {
+  const disabled = await UserModel.find({ role: "coach", status: "disabled" }, { _id: 1 }).lean<
+    { _id: Types.ObjectId }[]
+  >();
+  let changed = 0;
+  for (const coach of disabled) changed += await snapshotExercisesOfCoach(coach._id);
+  return changed;
+}
 
 async function toPlanDto(plan: StoredPlan, catalog: PlanCatalog | null): Promise<Plan> {
   return {
