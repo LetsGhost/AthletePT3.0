@@ -136,6 +136,37 @@ describe("Training des Athleten (Coach)", () => {
     expect(await screen.findByText("Wochenplan gespeichert.")).toBeInTheDocument();
   });
 
+  it("kennzeichnet spontane Übungen, die nicht zählen", async () => {
+    signInAsCoach();
+    const [exercise] = buildWorkoutLog().exercises;
+    const log = buildWorkoutLog({
+      status: "completed",
+      editable: false,
+      exercises: [
+        exercise!,
+        {
+          ...exercise!,
+          id: "6acd3920c0072ec254663e12",
+          custom: true,
+          counted: false,
+          planExerciseId: null,
+          exerciseName: "Butterfly",
+        },
+      ],
+    });
+    server.use(
+      http.get(apiUrl(`/athletes/${athleteId}/workout-logs/${log.id}`), () =>
+        HttpResponse.json(log),
+      ),
+    );
+    renderApp(`/coach/athletes/${athleteId}/workouts/${log.id}`);
+
+    const butterfly = await screen.findByRole("region", { name: /Butterfly/ });
+    expect(within(butterfly).getByText("Spontan hinzugefügt")).toBeInTheDocument();
+    expect(within(butterfly).getByText("Zählt nicht")).toBeInTheDocument();
+    expect(screen.getAllByText("Zählt nicht")).toHaveLength(1);
+  });
+
   it("zeigt ein Protokoll mit Vorgabe und Geschafftem", async () => {
     signInAsCoach();
     const base = buildWorkoutLog();

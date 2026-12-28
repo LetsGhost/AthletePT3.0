@@ -1,5 +1,6 @@
 import {
   AVERAGE_DURATION_WORKOUTS,
+  EXERCISE_LOG_LIMIT,
   MAX_CUSTOM_WORKOUT_EXERCISES,
   WORKOUT_BACKFILL_DAYS,
   WORKOUT_EDIT_DAYS,
@@ -8,6 +9,7 @@ import {
   isoWeekStart,
   todayIsoDate,
   type CompleteWorkoutResponse,
+  type ExerciseLogResponse,
   type PreviousPerformance,
   type WorkoutLog,
   type WorkoutLogListResponse,
@@ -21,16 +23,22 @@ import { Types } from "mongoose";
 import type { z } from "zod";
 
 import { ConflictError, NotFoundError, ValidationError } from "../../lib/errors";
-import { getAthleteOfCoach } from "../athletes/athlete-access";
+import type { AuthContext } from "../../types/express";
+import { getAccessibleAthlete, getAthleteOfCoach } from "../athletes/athlete-access";
+import { pastUpdates, updatesAfterWorkout } from "../challenges/challenge.service";
+import { resolveMerged } from "../exercises/exercise-merge";
+import { ExerciseModel } from "../exercises/exercise.model";
 import { durationMinutes } from "../stats/activity.service";
 import {
   WORKOUT_STATS_VERSION,
   computeWorkoutStats,
   findNewRecords,
 } from "../stats/exercise-stats.service";
+import { toWriteSourceDto, type WriteSourceInput } from "../api-keys/write-source";
 import { toDayDtos } from "../plans/plan-content";
-import type { StoredDay } from "../plans/plan-content.model";
+import type { StoredDay, StoredSet } from "../plans/plan-content.model";
 import { TrainingPlanModel, type StoredPlan } from "../plans/plan.model";
+import { loadTrainingCatalog } from "./training-catalog";
 import {
   WorkoutLogModel,
   type StoredWorkoutExercise,
@@ -66,6 +74,17 @@ function toSetDto(set: StoredWorkoutSet) {
   };
 }
 
+export function toTargetDto(t: StoredSet) {
+  return {
+    kind: t.kind,
+    repsMin: t.repsMin ?? null,
+    repsMax: t.repsMax ?? null,
+    durationSeconds: t.durationSeconds ?? null,
+    weightKg: t.weightKg ?? null,
+    rir: t.rir ?? null,
+  };
+}
+
 export function toSummary(log: StoredWorkoutLog): WorkoutLogSummary {
   return {
     id: log._id.toString(),
@@ -83,15 +102,16 @@ export function toSummary(log: StoredWorkoutLog): WorkoutLogSummary {
       0,
     ),
     completedAt: log.completedAt?.toISOString() ?? null,
+    lastWriteVia: toWriteSourceDto(log.lastWriteVia),
   };
 }
 
 /**
  * Zuletzt geschaffte Sätze je Übung aus abgeschlossenen Protokollen bis einschließlich `date`
- * (ohne das Protokoll selbst). Zählt nur Übungen, die nicht ausgelassen wurden und mindestens
- * einen erledigten Satz haben.
+ * (ohne das Protokoll selbst). Zählt nur Übungen, die nicht ausgelassen wurden, mindestens
+ * einen erledigten Satz haben, nicht abweichend (anderes Gerät/Gym) waren und zählen sollen.
  */
-async function previousPerformances(
+export async function previousPerformances(
   athleteId: Types.ObjectId,
   exerciseIds: readonly Types.ObjectId[],
   date: string,
@@ -116,6 +136,9 @@ async function previousPerformances(
       $match: {
         "exercises.exerciseId": { $in: exerciseIds },
         "exercises.skipped": false,
+        // Ältere Protokolle haben das Feld nicht.
+        "exercises.deviating": { $ne: true },
+        "exercises.counted": { $ne: false },
         "exercises.sets.done": true,
       },
     },
@@ -134,6 +157,54 @@ async function previousPerformances(
       { date: row.date, sets: row.sets.filter((s) => s.done).map(toSetDto) },
     ]),
   );
+}
+
+/**
+ * Die letzten `EXERCISE_LOG_LIMIT` abgeschlossenen Einheiten einer Übung aus allen Plänen, für
+ * den Plan-Editor. Gleicher Zugriff wie auf die Pläne: der Coach oder der Athlet mit `ownPlan`.
+ */
+export async function getExerciseLog(
+  auth: AuthContext,
+  athleteId: string,
+  exerciseId: string,
+): Promise<ExerciseLogResponse> {
+  await getAccessibleAthlete(auth, athleteId, "ownPlan");
+  const exercise = new Types.ObjectId(exerciseId);
+  const rows = await WorkoutLogModel.aggregate<{
+    _id: Types.ObjectId;
+    date: string;
+    exercise: StoredWorkoutExercise;
+  }>([
+    {
+      $match: {
+        athleteId: new Types.ObjectId(athleteId),
+        status: "completed",
+        "exercises.exerciseId": exercise,
+      },
+    },
+    { $unwind: "$exercises" },
+    {
+      $match: {
+        "exercises.exerciseId": exercise,
+        "exercises.skipped": false,
+        "exercises.counted": { $ne: false },
+        "exercises.sets.done": true,
+      },
+    },
+    { $sort: { date: -1, completedAt: -1 } },
+    { $limit: EXERCISE_LOG_LIMIT },
+    { $project: { date: 1, exercise: "$exercises" } },
+  ]);
+  return {
+    items: rows.map((row) => ({
+      logId: row._id.toString(),
+      date: row.date,
+      targets: row.exercise.targets.map(toTargetDto),
+      sets: row.exercise.sets.map(toSetDto),
+      deviating: Boolean(row.exercise.deviating),
+      notes: row.exercise.notes ?? null,
+    })),
+  };
 }
 
 async function toLogDto(log: StoredWorkoutLog, viewer: "athlete" | "coach"): Promise<WorkoutLog> {
@@ -160,20 +231,15 @@ async function toLogDto(log: StoredWorkoutLog, viewer: "athlete" | "coach"): Pro
     exercises: log.exercises.map((x) => ({
       id: x._id.toString(),
       custom: !x.planExerciseId,
+      counted: x.counted !== false,
       planExerciseId: x.planExerciseId?.toString() ?? null,
       exerciseId: x.exerciseId?.toString() ?? null,
       exerciseName: x.exerciseName,
       restSeconds: x.restSeconds ?? null,
       planNotes: x.planNotes ?? null,
-      targets: x.targets.map((t) => ({
-        kind: t.kind,
-        repsMin: t.repsMin ?? null,
-        repsMax: t.repsMax ?? null,
-        durationSeconds: t.durationSeconds ?? null,
-        weightKg: t.weightKg ?? null,
-        rir: t.rir ?? null,
-      })),
+      targets: x.targets.map(toTargetDto),
       skipped: Boolean(x.skipped),
+      deviating: Boolean(x.deviating),
       notes: x.notes ?? null,
       sets: x.sets.map(toSetDto),
       previous: (x.exerciseId && previous.get(x.exerciseId.toString())) ?? null,
@@ -185,6 +251,7 @@ async function toLogDto(log: StoredWorkoutLog, viewer: "athlete" | "coach"): Pro
     completedAt: log.completedAt?.toISOString() ?? null,
     editableUntil: until?.toISOString() ?? null,
     editable: viewer === "athlete" && isEditable(log),
+    lastWriteVia: toWriteSourceDto(log.lastWriteVia),
     createdAt: log.createdAt.toISOString(),
     updatedAt: log.updatedAt.toISOString(),
   };
@@ -247,6 +314,7 @@ async function exercisesFromDay(
       planNotes: entry.notes ?? null,
       targets,
       skipped: false,
+      deviating: false,
       notes: null,
       sets: targets.map((target, i) => ({
         kind: target.kind,
@@ -259,7 +327,7 @@ async function exercisesFromDay(
   });
 }
 
-async function findOwnLog(athleteId: string, logId: string) {
+export async function findOwnLog(athleteId: string, logId: string) {
   const log = await WorkoutLogModel.findOne({ _id: logId, athleteId }).lean<StoredWorkoutLog>();
   if (!log) throw new NotFoundError("Training nicht gefunden");
   return log;
@@ -272,7 +340,11 @@ async function reload(logId: Types.ObjectId) {
 }
 
 /** Startet ein Training nach einem Tag des aktiven Plans. Es darf nur eines gleichzeitig laufen. */
-export async function startWorkout(athleteId: string, input: StartInput) {
+export async function startWorkout(
+  athleteId: string,
+  input: StartInput,
+  via: WriteSourceInput = null,
+) {
   const date = resolveDate(input.date);
   const { plan, day } = await findActiveDay(athleteId, input.dayId);
   if (await WorkoutLogModel.exists({ athleteId, status: "in_progress" })) {
@@ -292,6 +364,7 @@ export async function startWorkout(athleteId: string, input: StartInput) {
       status: "in_progress",
       exercises: await exercisesFromDay(athleteObjectId, day, date),
       startedAt: new Date(),
+      lastWriteVia: via,
     });
   } catch (error) {
     // Zwei Starts gleichzeitig: der eindeutige Index lässt nur einen durch.
@@ -302,7 +375,11 @@ export async function startWorkout(athleteId: string, input: StartInput) {
 }
 
 /** Sagt einen Trainingstag ab. Pro Tag und Woche nur, solange er weder erledigt noch abgesagt ist. */
-export async function skipWorkout(athleteId: string, input: SkipInput) {
+export async function skipWorkout(
+  athleteId: string,
+  input: SkipInput,
+  via: WriteSourceInput = null,
+) {
   const date = resolveDate(input.date);
   const { plan, day } = await findActiveDay(athleteId, input.dayId);
   const start = isoWeekStart(isoWeekOf(date));
@@ -332,6 +409,7 @@ export async function skipWorkout(athleteId: string, input: SkipInput) {
     notes: input.notes,
     startedAt: now,
     completedAt: now,
+    lastWriteVia: via,
   });
   return toLogDto(await reload(created._id), "athlete");
 }
@@ -362,7 +440,7 @@ function assertEditable(log: StoredWorkoutLog) {
   }
 }
 
-/** Neue spontane Übung: ohne Plan- und Katalogeintrag, Name und Vorgabe setzt `custom`. */
+/** Neue spontane Übung: ohne Planeintrag, alles Weitere setzt `custom`. */
 function customExercise(id: string): StoredWorkoutExercise {
   return {
     _id: new Types.ObjectId(id),
@@ -373,17 +451,60 @@ function customExercise(id: string): StoredWorkoutExercise {
     planNotes: null,
     targets: [],
     skipped: false,
+    deviating: false,
     notes: null,
     sets: [],
   };
 }
 
+type CatalogLink = Pick<StoredWorkoutExercise, "exerciseId" | "exerciseName">;
+
+/**
+ * Verknüpfung spontaner Übungen mit dem Katalog, je ID im Protokoll. Ersetzte Übungen werden auf
+ * ihre Nachfolgerin umgeleitet. Was der Athlet nicht (mehr) sieht, fehlt in der Map und wird damit
+ * zur freien Übung. Bestehende Verknüpfungen bleiben ohne neue Prüfung.
+ */
+async function linkCustomExercises(log: StoredWorkoutLog, input: UpdateInput) {
+  const stored = new Map(log.exercises.map((x) => [x._id.toString(), x]));
+  const links = new Map<string, CatalogLink>();
+  const changed: { id: string; exerciseId: string }[] = [];
+  for (const { id, custom } of input.exercises) {
+    if (!custom || custom.exerciseId === null) continue;
+    const base = stored.get(id);
+    const kept = base?.exerciseId?.toString();
+    if (base && kept && (custom.exerciseId === undefined || custom.exerciseId === kept)) {
+      links.set(id, base);
+    } else if (custom.exerciseId) {
+      changed.push({ id, exerciseId: custom.exerciseId });
+    }
+  }
+  if (changed.length === 0) return links;
+
+  const redirects = await resolveMerged(changed.map((x) => x.exerciseId));
+  const current = (exerciseId: string) => redirects.get(exerciseId) ?? exerciseId;
+  const { visible } = await loadTrainingCatalog(log.athleteId);
+  const exercises = await ExerciseModel.find(
+    { $and: [visible, { _id: { $in: changed.map((x) => current(x.exerciseId)) } }] },
+    { name: 1 },
+  );
+  const byId = new Map(exercises.map((x) => [x._id.toString(), x]));
+  for (const { id, exerciseId } of changed) {
+    const exercise = byId.get(current(exerciseId));
+    if (exercise) links.set(id, { exerciseId: exercise._id, exerciseName: exercise.name });
+  }
+  return links;
+}
+
 /**
  * Übernimmt die Eingaben in der Reihenfolge der Anfrage. Übungen aus dem Plan müssen alle dabei
  * sein; Art und Vorgabe ihrer Sätze bleiben vom Server (Index in `targets`). Spontane Übungen
- * übernehmen Name, Pause und Vorgabe aus `custom`.
+ * übernehmen Pause und Vorgabe aus `custom`, den Namen aus dem Katalog (`links`) oder `custom`.
  */
-function applyInput(log: StoredWorkoutLog, input: UpdateInput) {
+function applyInput(
+  log: StoredWorkoutLog,
+  input: UpdateInput,
+  links: ReadonlyMap<string, CatalogLink>,
+) {
   const stored = new Map(log.exercises.map((x) => [x._id.toString(), x]));
   const ids = new Set(input.exercises.map((x) => x.id));
   const matches =
@@ -412,7 +533,9 @@ function applyInput(log: StoredWorkoutLog, input: UpdateInput) {
     const exercise = entry.custom
       ? {
           ...base,
-          exerciseName: entry.custom.name,
+          exerciseId: links.get(entry.id)?.exerciseId ?? null,
+          exerciseName: links.get(entry.id)?.exerciseName ?? entry.custom.name,
+          counted: entry.custom.counted ?? base.counted ?? true,
           restSeconds: entry.custom.restSeconds,
           targets: entry.custom.targets,
         }
@@ -420,6 +543,7 @@ function applyInput(log: StoredWorkoutLog, input: UpdateInput) {
     return {
       ...exercise,
       skipped: entry.skipped,
+      deviating: entry.deviating,
       notes: entry.notes,
       sets: entry.sets.map((set, i) => ({
         kind: exercise.targets[i]?.kind ?? "working",
@@ -436,16 +560,18 @@ function applyInput(log: StoredWorkoutLog, input: UpdateInput) {
 async function saveLog(
   log: StoredWorkoutLog,
   input: UpdateInput,
+  via: WriteSourceInput,
   extra: Partial<Pick<StoredWorkoutLog, "status" | "completedAt">> = {},
 ) {
   if (log.revision !== input.revision) throw workoutConflict();
-  const applied = applyInput(log, input);
+  const applied = applyInput(log, input, await linkCustomExercises(log, input));
   const result = await WorkoutLogModel.updateOne(
     { _id: log._id, revision: input.revision },
     {
       $set: {
         ...applied,
         ...extra,
+        lastWriteVia: via,
         stats: computeWorkoutStats(applied.exercises),
         statsVersion: WORKOUT_STATS_VERSION,
       },
@@ -457,16 +583,23 @@ async function saveLog(
 }
 
 /** Zwischenspeichern bzw. Korrigieren. Der Status bleibt. */
-export async function updateMyWorkout(athleteId: string, logId: string, input: UpdateInput) {
+export async function updateMyWorkout(
+  athleteId: string,
+  logId: string,
+  input: UpdateInput,
+  via: WriteSourceInput = null,
+) {
   const log = await findOwnLog(athleteId, logId);
   assertEditable(log);
-  return saveLog(log, input);
+  return saveLog(log, input, via);
 }
 
-/** Durchschnittliche Dauer der letzten abgeschlossenen Trainings außer `logId`, ohne Ausreißer. */
-async function averageDurationMinutes(athleteId: string, logId: Types.ObjectId) {
+type CompletedLog = Pick<StoredWorkoutLog, "_id" | "completedAt">;
+
+/** Durchschnittliche Dauer der letzten vor `log` abgeschlossenen Trainings, ohne Ausreißer. */
+async function averageDurationMinutes(athleteId: string, log: CompletedLog) {
   const logs = await WorkoutLogModel.find(
-    { athleteId, status: "completed", _id: { $ne: logId } },
+    { athleteId, status: "completed", completedAt: { $lt: log.completedAt } },
     { startedAt: 1, completedAt: 1 },
   )
     .sort({ completedAt: -1 })
@@ -482,17 +615,49 @@ export async function completeMyWorkout(
   athleteId: string,
   logId: string,
   input: UpdateInput,
+  via: WriteSourceInput = null,
 ): Promise<CompleteWorkoutResponse> {
   const log = await findOwnLog(athleteId, logId);
   if (log.status !== "in_progress") {
     throw new ConflictError("Das Training ist bereits abgeschlossen.", "workout_not_in_progress");
   }
-  const completed = await saveLog(log, input, { status: "completed", completedAt: new Date() });
-  const [newRecords, average] = await Promise.all([
-    findNewRecords(athleteId, log._id),
-    averageDurationMinutes(athleteId, log._id),
+  const completedAt = new Date();
+  const completed = await saveLog(log, input, via, { status: "completed", completedAt });
+  const completedLog = { _id: log._id, completedAt };
+  const [newRecords, average, challenges] = await Promise.all([
+    findNewRecords(athleteId, completedLog),
+    averageDurationMinutes(athleteId, completedLog),
+    updatesAfterWorkout(athleteId, log),
   ]);
-  return { ...completed, newRecords, averageDurationMinutes: average };
+  if (challenges.length > 0) {
+    await WorkoutLogModel.updateOne(
+      { _id: log._id },
+      { $set: { challengeUpdates: challenges } },
+      { timestamps: false },
+    );
+  }
+  return { ...completed, newRecords, averageDurationMinutes: average, challenges };
+}
+
+/**
+ * Abschluss-Bildschirm eines früheren Trainings, auf dem Stand von damals: Bestwerte und übliche
+ * Dauer aus den davor abgeschlossenen Trainings (Korrekturen zählen mit), Challenges wie gemeldet.
+ */
+export async function getMyWorkoutCompletion(
+  athleteId: string,
+  logId: string,
+): Promise<CompleteWorkoutResponse> {
+  const log = await findOwnLog(athleteId, logId);
+  if (log.status !== "completed") {
+    throw new ConflictError("Das Training ist nicht abgeschlossen.", "workout_not_completed");
+  }
+  const [dto, newRecords, average, challenges] = await Promise.all([
+    toLogDto(log, "athlete"),
+    findNewRecords(athleteId, log),
+    averageDurationMinutes(athleteId, log),
+    pastUpdates(athleteId, log.challengeUpdates ?? []),
+  ]);
+  return { ...dto, newRecords, averageDurationMinutes: average, challenges };
 }
 
 /** Verwirft ein laufendes Training oder nimmt eine Absage zurück. Erledigtes bleibt. */

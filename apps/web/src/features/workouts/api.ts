@@ -1,5 +1,6 @@
 import type {
   CompleteWorkoutResponse,
+  ExerciseOptionsResponse,
   SkipWorkoutRequest,
   StartWorkoutRequest,
   UpdateWeeklyActivitiesRequest,
@@ -9,7 +10,13 @@ import type {
   WorkoutLog,
   WorkoutLogListResponse,
 } from "@athletept/shared";
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 
 import { api } from "@/lib/api";
 
@@ -19,8 +26,10 @@ export const workoutKeys = {
   all: ["workouts"] as const,
   myWeeks: () => [...workoutKeys.all, "my-week"] as const,
   myWeek: (week: string | null) => [...workoutKeys.myWeeks(), week] as const,
-  myList: (page: number) => [...workoutKeys.all, "my-list", page] as const,
+  myList: () => [...workoutKeys.all, "my-list"] as const,
   mine: (id: string) => [...workoutKeys.all, "mine", id] as const,
+  options: (id: string, search: string) => [...workoutKeys.all, "options", id, search] as const,
+  completion: (id: string) => [...workoutKeys.all, "completion", id] as const,
   athlete: (athleteId: string) => [...workoutKeys.all, "athlete", athleteId] as const,
   athleteWeek: (athleteId: string, week: string | null) =>
     [...workoutKeys.athlete(athleteId), "week", week] as const,
@@ -41,12 +50,17 @@ export function useMyWeek(week: string | null = null) {
   });
 }
 
-export function useMyWorkouts(page: number) {
-  return useQuery({
-    queryKey: workoutKeys.myList(page),
-    queryFn: () =>
-      api<WorkoutLogListResponse>(`/me/workout-logs?page=${page}&pageSize=${WORKOUT_PAGE_SIZE}`),
-    placeholderData: keepPreviousData,
+/** Eigene Trainings seitenweise („Ältere Trainings laden“). */
+export function useMyWorkouts() {
+  return useInfiniteQuery({
+    queryKey: workoutKeys.myList(),
+    queryFn: ({ pageParam }) =>
+      api<WorkoutLogListResponse>(
+        `/me/workout-logs?page=${pageParam}&pageSize=${WORKOUT_PAGE_SIZE}`,
+      ),
+    initialPageParam: 1,
+    getNextPageParam: (last, pages) =>
+      pages.length * WORKOUT_PAGE_SIZE < last.total ? pages.length + 1 : undefined,
   });
 }
 
@@ -56,6 +70,28 @@ export function useMyWorkout(id: string) {
     queryFn: () => api<WorkoutLog>(`/me/workout-logs/${encodeURIComponent(id)}`),
     // Während des Trainings nicht im Hintergrund neu laden, das Formular ist die Quelle.
     refetchOnWindowFocus: false,
+  });
+}
+
+/** Übungen zum spontanen Hinzufügen, ohne `search` Vorschläge aus Plan und letzten Trainings. */
+export function useExerciseOptions(logId: string, search = "") {
+  const query = search ? `?${new URLSearchParams({ search })}` : "";
+  return useQuery({
+    queryKey: workoutKeys.options(logId, search),
+    queryFn: () =>
+      api<ExerciseOptionsResponse>(
+        `/me/workout-logs/${encodeURIComponent(logId)}/exercise-options${query}`,
+      ),
+    placeholderData: search ? keepPreviousData : undefined,
+  });
+}
+
+/** Abschluss-Bildschirm eines früheren Trainings, z. B. mit den Bestwerten von damals. */
+export function useWorkoutCompletion(id: string) {
+  return useQuery({
+    queryKey: workoutKeys.completion(id),
+    queryFn: () =>
+      api<CompleteWorkoutResponse>(`/me/workout-logs/${encodeURIComponent(id)}/completion`),
   });
 }
 

@@ -1,6 +1,7 @@
 import {
   activityQuerySchema,
   activityResponseSchema,
+  exerciseStatsDetailQuerySchema,
   exerciseStatsDetailSchema,
   exerciseStatsListResponseSchema,
   objectIdSchema,
@@ -28,6 +29,7 @@ me.route({
     "dazu die Rekorde (höchstes geschätztes Maximum). Zählt nur erledigte Arbeitssätze " +
     "abgeschlossener Trainings.",
   auth: ["athlete"],
+  apiKeyScope: "stats:read",
   response: exerciseStatsListResponseSchema,
   handler: ({ auth }) => statsService.listMyStats(auth.userId),
 });
@@ -36,12 +38,18 @@ me.route({
   method: "get",
   path: "/exercise-stats/:exerciseId",
   summary: "Eigener Verlauf einer Übung",
-  description: "Die letzten 16 Einheiten, älteste zuerst. Ohne Trainings: 404.",
+  description:
+    "Die letzten 16 Einheiten, älteste zuerst. Ohne Trainings: 404. Mit " +
+    "`excludeDeviating=true` zählen abweichende Trainings (anderes Gerät/Gym) nicht in " +
+    "Bestwerte. Aktueller Stand (`trend`) und Veränderung kommen immer aus normalen Trainings.",
   auth: ["athlete"],
+  apiKeyScope: "stats:read",
   params: z.object({ exerciseId: objectIdSchema }),
+  query: exerciseStatsDetailQuerySchema,
   response: exerciseStatsDetailSchema,
   errors: [404],
-  handler: ({ auth, params }) => statsService.getMyExerciseStats(auth.userId, params.exerciseId),
+  handler: ({ auth, params, query }) =>
+    statsService.getMyExerciseStats(auth.userId, params.exerciseId, query.excludeDeviating),
 });
 
 me.route({
@@ -50,6 +58,7 @@ me.route({
   summary: "Eigener Trainingskalender mit Streak",
   description: activityDescription,
   auth: ["athlete"],
+  apiKeyScope: "stats:read",
   query: activityQuerySchema,
   response: activityResponseSchema,
   handler: ({ auth, query }) => activityService.getMyActivity(auth.userId, query.month),
@@ -65,6 +74,7 @@ athletes.route({
   path: "/:athleteId/exercise-stats",
   summary: "Fortschritt eines Athleten je Übung",
   auth: ["coach"],
+  apiKeyScope: "stats:read",
   params: athleteParams,
   response: exerciseStatsListResponseSchema,
   errors: [404],
@@ -76,11 +86,18 @@ athletes.route({
   path: "/:athleteId/exercise-stats/:exerciseId",
   summary: "Verlauf einer Übung eines Athleten",
   auth: ["coach"],
+  apiKeyScope: "stats:read",
   params: athleteParams.extend({ exerciseId: objectIdSchema }),
+  query: exerciseStatsDetailQuerySchema,
   response: exerciseStatsDetailSchema,
   errors: [404],
-  handler: ({ auth, params }) =>
-    statsService.getAthleteExerciseStats(auth.userId, params.athleteId, params.exerciseId),
+  handler: ({ auth, params, query }) =>
+    statsService.getAthleteExerciseStats(
+      auth.userId,
+      params.athleteId,
+      params.exerciseId,
+      query.excludeDeviating,
+    ),
 });
 
 athletes.route({
@@ -89,6 +106,7 @@ athletes.route({
   summary: "Trainingskalender eines Athleten mit Streak",
   description: activityDescription,
   auth: ["coach"],
+  apiKeyScope: "stats:read",
   params: athleteParams,
   query: activityQuerySchema,
   response: activityResponseSchema,

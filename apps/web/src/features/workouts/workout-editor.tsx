@@ -55,6 +55,7 @@ const saveStateText: Record<SaveState, string> = {
   offline: "Offline: auf dem Gerät gesichert, wird gesendet, sobald du wieder Netz hast",
   invalid: "Bitte die markierten Felder korrigieren",
   conflict: "Das Training wurde an anderer Stelle geändert",
+  rejected: "Speichern nicht möglich",
   error: "Speichern fehlgeschlagen, neuer Versuch läuft",
 };
 
@@ -72,7 +73,7 @@ function SaveIndicator({ state }: { state: SaveState }) {
       role="status"
       className={cn(
         "flex items-center gap-1.5 text-sm",
-        state === "invalid" || state === "conflict" || state === "error"
+        state === "invalid" || state === "conflict" || state === "rejected" || state === "error"
           ? "text-danger"
           : "text-muted",
       )}
@@ -153,9 +154,13 @@ export function WorkoutEditor({ log, onReload, onCompleted }: WorkoutEditorProps
   const views = useMemo(() => {
     const byId = new Map(log.exercises.map((x) => [x.id, x]));
     return draft.exercises.map((x) =>
-      x.custom ? customExerciseView(x.id, x.custom) : byId.get(x.id)!,
+      x.custom ? customExerciseView(x.id, x.custom, byId.get(x.id)) : byId.get(x.id)!,
     );
   }, [log.exercises, draft.exercises]);
+  const usedIds = useMemo(
+    () => new Set(views.flatMap((x) => (x.exerciseId ? [x.exerciseId] : []))),
+    [views],
+  );
   const customCount = draft.exercises.filter((x) => x.custom).length;
   const open = openSetCount(draft);
   useWakeLock(running);
@@ -241,11 +246,18 @@ export function WorkoutEditor({ log, onReload, onCompleted }: WorkoutEditorProps
   return (
     <div className="flex flex-col gap-3">
       <WorkoutProgress draft={draft} state={autosave.state} />
-      {autosave.state === "conflict" && (
-        <Alert variant="error" title="Neuerer Stand vorhanden">
+      {(autosave.state === "conflict" || autosave.state === "rejected") && (
+        <Alert
+          variant="error"
+          title={
+            autosave.state === "conflict" ? "Neuerer Stand vorhanden" : "Speichern nicht möglich"
+          }
+        >
           <p>
-            Das Training wurde inzwischen auf einem anderen Gerät geändert. Lade den neuen Stand;
-            deine Änderungen hier gehen dabei verloren.
+            {autosave.state === "conflict"
+              ? "Das Training wurde inzwischen auf einem anderen Gerät geändert."
+              : "Der Server nimmt die Änderungen nicht mehr an, z. B. weil das Training gesperrt oder gelöscht ist."}{" "}
+            Lade den neuen Stand; deine Änderungen hier gehen dabei verloren.
           </p>
           <Button
             variant="secondary"
@@ -301,11 +313,17 @@ export function WorkoutEditor({ log, onReload, onCompleted }: WorkoutEditorProps
           <span className="text-muted text-xs">
             {customCount >= MAX_CUSTOM_WORKOUT_EXERCISES
               ? `Höchstens ${MAX_CUSTOM_WORKOUT_EXERCISES} zusätzliche Übungen`
-              : "Nur für dieses Training, z. B. zum Ausprobieren"}
+              : "Nur für dieses Training, aus dem Katalog oder frei"}
           </span>
         </span>
       </button>
-      <AddExerciseDialog open={adding} onOpenChange={setAdding} onAdd={addExercise} />
+      <AddExerciseDialog
+        logId={log.id}
+        usedIds={usedIds}
+        open={adding}
+        onOpenChange={setAdding}
+        onAdd={addExercise}
+      />
 
       <Card className="mt-2">
         <CardHeader title={running ? "Abschluss" : "Bewertung und Kommentar"} />

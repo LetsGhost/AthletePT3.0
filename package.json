@@ -7,7 +7,7 @@
     "apps/*"
   ],
   "engines": {
-    "node": ">=22"
+    "node": ">=26"
   },
   "scripts": {
     "dev": "concurrently -n api,web -c cyan,magenta \"npm run dev -w @athletept/api\" \"npm run dev -w @athletept/web\"",
@@ -29,6 +29,6 @@
     "globals": "^16.5.0",
     "prettier": "^3.9.10",
     "typescript": "~5.9.3",
-    "typescript-eslint": "^8.71.2"
+    "typescript-eslint": "^8.72.1"
   }
 }
