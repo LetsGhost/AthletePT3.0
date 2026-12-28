@@ -335,7 +335,9 @@ function duelInfo(
     iAmChallenger,
     durationDays: challenge.durationDays ?? 0,
     expiresAt: invite.expiresAt.toISOString(),
-    invitedEmail: iAmChallenger && !inviteeKnown ? invite.email : null,
+    // Nur der Athlet selbst sieht die eingeladene Adresse, nicht sein Coach (dessen Perspektive
+    // setzt withEntries=false, benutzt aber die athleteId des Athleten).
+    invitedEmail: perspective.withEntries && iAmChallenger && !inviteeKnown ? invite.email : null,
     opponentName: nameOf(opponentId),
     gaveUpName: nameOf(challenge.gaveUpById?.toString() ?? null),
   };
