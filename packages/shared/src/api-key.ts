@@ -144,6 +144,8 @@ export const apiKeyAuditEntrySchema = z.object({
   method: z.string(),
   path: z.string(),
   status: z.number().int(),
+  /** Verbindung vor der fertigen Antwort abgebrochen: Der Status sagt nichts über den Ausgang. */
+  aborted: z.boolean(),
   createdAt: z.string(),
 });
 
