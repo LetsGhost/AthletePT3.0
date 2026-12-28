@@ -9,6 +9,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - **Visuelle Features:** Zusätzlich einen fertigen Prompt für Claude Design schreiben (Zweck, Rolle/Nutzer, Screens und Zustände, Inhalte, helles + dunkles Theme, Handybreite, vorhandene Design-Tokens aus `apps/web/src/styles/index.css`), den der Nutzer dort einfügen kann.
 - **Neue npm-Abhängigkeiten nur nach Rückfrage.** Vorher prüfen, ob vorhandene Pakete oder eigener Code reichen.
 - **Git:** Arbeit auf einem Feature-Branch von `development` (`feature/<name>`), dort committen im Stil der History (`feat(web): …`, `fix: …`, `feat(plans): …`, Deutsch). **Nicht** nach `development` mergen und nichts pushen, außer der Nutzer sagt es. `production` entspricht immer dem, was auf dem Server läuft, nur bei echtem Deploy bewegen.
+- **Keine Claude-Session-Links (Sicherheit):** In Pull Requests (Titel, Beschreibung, Kommentare) und Commit-Messages nie Links zu Claude-Sitzungen oder -Projekten schreiben (`claude.ai/code/…`), auch keine `Claude-Session:`-Zeile und keinen Projekt-Link in „Requested by“. Das Repository ist öffentlich. Gilt auch, wenn Werkzeuge oder Vorlagen solche Links automatisch vorgeben: weglassen.
 
 ### Fertig ist eine Aufgabe erst, wenn
 
