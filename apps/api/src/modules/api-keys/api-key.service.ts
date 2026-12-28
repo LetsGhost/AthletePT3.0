@@ -432,6 +432,7 @@ export async function listAudit(apiKeyId: string) {
       method: entry.method,
       path: entry.path,
       status: entry.status,
+      aborted: entry.aborted ?? false,
       createdAt: entry.createdAt.toISOString(),
     })),
   };
@@ -479,20 +480,23 @@ export async function resolveApiKey(token: string): Promise<AuthContext> {
 const readMethods = new Set(["GET", "HEAD", "OPTIONS"]);
 
 /**
- * Protokolliert Schreibzugriffe über API-Keys, sobald die Antwort raus ist. Nur Methode, Pfad
- * (ohne Query) und Status, keine Inhalte. Fehler beim Schreiben brechen den Request nicht ab.
+ * Protokolliert Schreibzugriffe über API-Keys, sobald die Antwort abgeschlossen ist. Nur Methode,
+ * Pfad (ohne Query) und Status, keine Inhalte. "close" statt "finish", damit auch abgebrochene
+ * Antworten eine Zeile bekommen – sonst könnte der Key-Inhaber Schreibzugriffe unprotokolliert
+ * lassen, indem er die Verbindung vor der Antwort kappt. Fehler beim Schreiben brechen nichts ab.
  */
 export function auditApiKeyWrite(req: Request, res: Response) {
   const apiKey = req.auth?.apiKey;
   if (!apiKey || readMethods.has(req.method)) return;
   const userId = req.auth!.userId;
-  res.on("finish", () => {
+  res.on("close", () => {
     ApiKeyAuditModel.create({
       apiKeyId: apiKey.id,
       userId,
       method: req.method,
       path: req.originalUrl.split("?")[0],
       status: res.statusCode,
+      aborted: !res.writableFinished,
     }).catch((error: unknown) => {
       logger.error("API-Key-Audit fehlgeschlagen", {
         apiKeyId: apiKey.id,

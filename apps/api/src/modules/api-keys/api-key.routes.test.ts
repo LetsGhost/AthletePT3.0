@@ -164,7 +164,13 @@ describe("API-Keys verwalten (Sysadmin)", () => {
       .set("Authorization", admin.bearer)
       .expect(200);
     expect(res.body.items).toEqual([
-      { method: "POST", path: "/api/v1/exercises", status: 201, createdAt: expect.any(String) },
+      {
+        method: "POST",
+        path: "/api/v1/exercises",
+        status: 201,
+        aborted: false,
+        createdAt: expect.any(String),
+      },
     ]);
   });
 });
