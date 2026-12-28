@@ -1,7 +1,12 @@
 import { z } from "zod";
 
 /** 24-stellige hexadezimale MongoDB-ObjectId. */
-export const objectIdSchema = z.string().regex(/^[0-9a-fA-F]{24}$/, "Ungültige ID");
+// Auf Kleinschreibung normalisieren: Mongoose gibt IDs immer in Kleinbuchstaben aus. Ohne das
+// könnte dieselbe ID in Groß-/Kleinschreibung Vergleiche auf String-Ebene unterlaufen.
+export const objectIdSchema = z
+  .string()
+  .regex(/^[0-9a-fA-F]{24}$/, "Ungültige ID")
+  .transform((value) => value.toLowerCase());
 
 /** Kalenderdatum ohne Uhrzeit im Format YYYY-MM-DD. */
 export const isoDateSchema = z.iso.date();

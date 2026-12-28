@@ -51,6 +51,21 @@ async function catalogOf(auth: AuthContext): Promise<Catalog> {
 }
 
 /** Katalog, in dem der Anfragende anlegt und bearbeitet: privat, eigener oder global. */
+/** Höchstzahl aktiver (nicht archivierter) Übungen je Besitzer. Bremst Massenanlage. */
+const MAX_EXERCISES_PER_OWNER = 500;
+
+/** Prüft die Obergrenze aktiver Übungen für einen Coach- oder Athleten-Katalog (global unbegrenzt). */
+async function assertExerciseCapacity(owner: Owner) {
+  if (!owner.ownerCoachId && !owner.ownerAthleteId) return;
+  const active = await ExerciseModel.countDocuments({ ...owner, archivedAt: null });
+  if (active >= MAX_EXERCISES_PER_OWNER) {
+    throw new ConflictError(
+      `Höchstens ${MAX_EXERCISES_PER_OWNER} aktive Übungen. Nicht genutzte zuerst archivieren.`,
+      "exercise_limit",
+    );
+  }
+}
+
 function ownerOf(auth: AuthContext, catalog: Catalog): Owner {
   if (auth.role === "athlete") return { ownerCoachId: null, ownerAthleteId: catalog.athleteId };
   if (auth.role === "coach") return { ownerCoachId: catalog.coachId, ownerAthleteId: null };
@@ -272,6 +287,7 @@ async function assertAvailable(
 export async function createExercise(auth: AuthContext, input: CreateInput) {
   const catalog = await catalogOf(auth);
   const owner = ownerOf(auth, catalog);
+  await assertExerciseCapacity(owner);
   const keys = searchFields(input.name, input.aliases);
   await assertAvailable(auth, catalog, owner, keys);
   const exercise = await ExerciseModel.create({
@@ -323,8 +339,10 @@ export async function archiveExercise(auth: AuthContext, id: string) {
 export async function restoreExercise(auth: AuthContext, id: string) {
   const { exercise, catalog } = await findEditable(auth, id);
   if (exercise.archivedAt) {
+    const owner = ownerOf(auth, catalog);
+    await assertExerciseCapacity(owner);
     const keys = { searchKey: exercise.searchKey, aliasKeys: [...exercise.aliasKeys] };
-    await assertAvailable(auth, catalog, ownerOf(auth, catalog), keys, exercise._id);
+    await assertAvailable(auth, catalog, owner, keys, exercise._id);
     exercise.archivedAt = null;
     exercise.set({ lastWriteVia: writeSource(auth) });
     await exercise.save();

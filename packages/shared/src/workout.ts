@@ -5,7 +5,13 @@ import { challengeWorkoutUpdateSchema } from "./challenge";
 import { isoWeekSchema } from "./calendar";
 import { isoDateSchema, objectIdSchema, paginationQuerySchema } from "./common";
 import { exerciseSchema } from "./exercise";
-import { MAX_EXERCISE_SETS, planSetOutputSchema, planTypeSchema, setKindSchema } from "./plan";
+import {
+  MAX_DAY_EXERCISES,
+  MAX_EXERCISE_SETS,
+  planSetOutputSchema,
+  planTypeSchema,
+  setKindSchema,
+} from "./plan";
 import { newRecordSchema } from "./stats";
 
 /** So lange nach dem Abschließen bzw. Absagen darf der Athlet ein Protokoll noch ändern. */
@@ -117,7 +123,12 @@ export const workoutRatingSchema = number()
  */
 export const updateWorkoutRequestSchema = z.object({
   revision: z.number().int().min(0),
-  exercises: z.array(workoutExerciseInputSchema),
+  exercises: z
+    .array(workoutExerciseInputSchema)
+    .max(
+      MAX_DAY_EXERCISES + MAX_CUSTOM_WORKOUT_EXERCISES,
+      `Höchstens ${MAX_DAY_EXERCISES + MAX_CUSTOM_WORKOUT_EXERCISES} Übungen`,
+    ),
   rating: nullableNumber(workoutRatingSchema),
   notes: nullableText(2000),
 });

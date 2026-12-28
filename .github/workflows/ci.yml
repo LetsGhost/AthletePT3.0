@@ -5,6 +5,10 @@ on:
     branches: [master, development]
   pull_request:
 
+# Nur Lesezugriff: npm-Install-Skripte o. Ä. erreichen so keinen schreibfähigen GITHUB_TOKEN.
+permissions:
+  contents: read
+
 jobs:
   check:
     runs-on: ubuntu-latest

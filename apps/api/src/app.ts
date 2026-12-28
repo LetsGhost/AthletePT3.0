@@ -61,8 +61,9 @@ export function createApp() {
 
   app.use(requestId);
   app.use(helmet({ frameguard: { action: "deny" } }));
-  app.use(express.json({ limit: "100kb" }));
   app.use(cookieParser());
+  // Zugriffslog vor dem Body-Parsing: Anfragen mit fehlerhaftem Body (falscher Content-Type,
+  // kaputtes JSON, Überlänge) sollen trotzdem geloggt und unten vom Limiter gezählt werden.
   if (!env.isTest) {
     app.use(httpLogger);
   }
@@ -82,7 +83,10 @@ export function createApp() {
     res.set("Cache-Control", "no-store");
     next();
   });
+  // Limiter vor dem Body-Parsing (liest nur Authorization-Header und IP): Anfragen mit
+  // fehlerhaftem Body werden so gezählt und können das Limit nicht umgehen.
   api.use(apiLimiter);
+  api.use(express.json({ limit: "100kb" }));
   for (const module of modules) {
     api.use(module.prefix, module.router);
   }

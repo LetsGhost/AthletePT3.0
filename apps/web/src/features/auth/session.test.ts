@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { apiUrl, server } from "@/test/server";
 
-import { logout, refreshSession, useSession } from "./session";
+import { logout, refreshSession, sessionExpired, useSession } from "./session";
 
 describe("logout", () => {
   it("löscht Trainingsentwürfe und Timer vom Gerät, andere Einstellungen bleiben", async () => {
@@ -51,5 +51,19 @@ describe("logout", () => {
     expect(logoutCalls).toBe(1);
     expect(localStorage.getItem("athletept.logoutPending")).toBeNull();
     expect(ok).toBe(false);
+  });
+});
+
+describe("sessionExpired", () => {
+  it("löscht Trainingsentwürfe mit Gesundheitsdaten, wenn die Sitzung endgültig endet", () => {
+    localStorage.clear();
+    localStorage.setItem("athletept.workout.abc", "{}");
+    localStorage.setItem("athletept.theme", "dark");
+
+    sessionExpired();
+
+    expect(localStorage.getItem("athletept.workout.abc")).toBeNull();
+    expect(localStorage.getItem("athletept.theme")).toBe("dark");
+    expect(useSession.getState().status).toBe("anonymous");
   });
 });
