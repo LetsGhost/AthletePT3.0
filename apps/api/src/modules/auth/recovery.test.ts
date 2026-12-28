@@ -71,20 +71,35 @@ describe("Passwort vergessen", () => {
     expect(confirm.status).toBe(204);
   });
 
-  it("stellt nach Ablauf der Sperrzeit einen neuen Link aus", async () => {
+  it("entwertet einen noch gültigen Link nicht und stellt erst nach dessen Ablauf einen neuen aus", async () => {
     const user = await createUser();
     const request = () =>
       api().post("/api/v1/auth/password-reset/request").send({ email: user.email });
 
     await request();
     await flush();
+    const { token } = lastMailTo(user.email);
+
+    // Auch nach der alten 5-Minuten-Sperre bleibt der noch gültige Link bestehen, ohne neue Mail.
     await UserTokenModel.collection.updateMany(
       {},
       { $set: { createdAt: new Date(Date.now() - 6 * 60 * 1000) } },
     );
     await request();
     await flush();
+    expect(sentMails).toHaveLength(1);
+    // Der erste Link funktioniert weiterhin und wird dabei verbraucht.
+    expect(
+      (
+        await api()
+          .post("/api/v1/auth/password-reset/confirm")
+          .send({ token, password: "ganz-neues-passwort" })
+      ).status,
+    ).toBe(204);
 
+    // Ist kein gültiger Link mehr da, gibt es wieder eine Mail.
+    await request();
+    await flush();
     expect(sentMails).toHaveLength(2);
   });
 

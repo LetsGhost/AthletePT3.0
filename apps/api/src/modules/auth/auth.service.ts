@@ -102,6 +102,10 @@ export async function refresh(refreshToken: string, meta: ClientMeta) {
       userId: session.userId.toString(),
     });
     await revokeFamily(session.familyId);
+    // Wiederverwendung eines rotierten Tokens deutet auf Diebstahl: tokenVersion erhöhen, damit
+    // auch ein bereits aus dem gestohlenen Token gelöstes Access-Token sofort ungültig wird und
+    // nicht erst nach Ablauf (bis zu 60 min).
+    await UserModel.updateOne({ _id: session.userId }, { $inc: { tokenVersion: 1 } });
     throw new UnauthorizedError("Sitzung abgelaufen", "session_expired");
   }
 

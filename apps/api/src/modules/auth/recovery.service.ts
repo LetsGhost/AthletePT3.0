@@ -21,9 +21,6 @@ import {
 } from "../users/user-token.service";
 import { issueSession, revokeAllSessions, type ClientMeta } from "./auth.service";
 
-/** Innerhalb dieser Zeit nach einem Reset-Link wird kein neuer ausgestellt. */
-const RESET_REQUEST_COOLDOWN_MS = 5 * 60 * 1000;
-
 /** Daten für die Einladungsseite („Hallo Max, lege dein Passwort fest“). */
 export async function getInvitationInfo(token: string): Promise<InvitationInfo> {
   const user = await findUserByToken(token, "invitation");
@@ -94,15 +91,17 @@ export async function requestPasswordReset(email: string) {
   const user = await UserModel.findOne({ email, status: "active" });
   if (!user) return;
 
-  // Ein frischer Link bleibt gültig: Sonst könnte jeder, der die Adresse kennt, den gerade
-  // verschickten Link des Users per neuem Request entwerten und ihm beliebig Mails schicken.
-  const recentlyIssued = await UserTokenModel.exists({
+  // Solange ein noch gültiger Reset-Link existiert, wird kein neuer ausgestellt und keine weitere
+  // Mail verschickt. Sonst könnte jeder, der die Adresse kennt, den noch gültigen Link des Users
+  // per neuem Request entwerten (issueUserToken löscht ältere Tokens) und ihm bis zu ~288 Mails am
+  // Tag schicken. Der ausgestellte Link bleibt so bis zu seinem Ablauf gültig; danach ist ein neuer
+  // Request wieder möglich. Das begrenzt zugleich die Reset-Mails je Konto auf etwa eine je Laufzeit.
+  const activeLink = await UserTokenModel.exists({
     userId: user._id,
     type: "password_reset",
     expiresAt: { $gt: new Date() },
-    createdAt: { $gt: new Date(Date.now() - RESET_REQUEST_COOLDOWN_MS) },
   });
-  if (recentlyIssued) return;
+  if (activeLink) return;
 
   const token = await issueUserToken(user._id, "password_reset");
   void trySendMail(
