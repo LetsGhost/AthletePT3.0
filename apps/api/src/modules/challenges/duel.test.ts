@@ -10,6 +10,7 @@ import {
   type UpdateWorkoutRequest,
   type WorkoutLog,
 } from "@athletept/shared";
+import { Types } from "mongoose";
 import { describe, expect, it, vi } from "vitest";
 
 import { api, createAndLogin, createUser, login } from "../../../test/helpers";
@@ -553,5 +554,47 @@ describe("Duelle", () => {
     );
     // Max wird dadurch nicht nachträglich zum Sieger.
     expect((await getDuel(max.bearer, id)).me).toMatchObject({ rank: 2, achieved: false });
+  });
+});
+
+describe("Missbrauchsschutz bei Duellen", () => {
+  it("meldet eine Ablehnung bei parallelen Anfragen nur einmal", async () => {
+    const { max, lena } = await setup();
+    const created = await challenge(max.bearer, "lena@example.com");
+    const decline = () =>
+      api().post(`/api/v1/me/duels/${created.body.id}/decline`).set("Authorization", lena.bearer);
+
+    const [a, b] = await Promise.all([decline(), decline()]);
+    // Genau eine Anfrage gewinnt, die andere bekommt den Konflikt.
+    const statuses = [a.status, b.status].sort();
+    expect(statuses).toEqual([204, 409]);
+
+    const declined = (await notifications(max.bearer)).items.filter(
+      (n) => n.kind === "duel_declined",
+    );
+    expect(declined).toHaveLength(1);
+  });
+
+  it("begrenzt neu erstellte Duelle pro Tag", async () => {
+    const { max, maxId } = await setup();
+    // 30 bereits heute erstellte Duelle (ohne offene Einladung, zählen nicht als offen).
+    await ChallengeModel.insertMany(
+      Array.from({ length: 30 }, () => ({
+        kind: "duel",
+        title: "Meistes Volumen",
+        metric: "volume",
+        scoring: "ranking",
+        startDate: todayIsoDate(),
+        endDate: todayIsoDate(),
+        participantIds: [new Types.ObjectId(maxId)],
+        createdById: new Types.ObjectId(maxId),
+        invite: null,
+        durationDays: 7,
+      })),
+    );
+
+    const blocked = await challenge(max.bearer, "lena@example.com");
+    expect(blocked.status).toBe(409);
+    expect(blocked.body.code).toBe("duel_daily_limit");
   });
 });
