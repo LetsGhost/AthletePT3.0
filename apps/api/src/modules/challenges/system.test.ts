@@ -209,6 +209,40 @@ describe("System-Challenges (API)", () => {
     expect(admins.items[0]!.currentRound!.participantCount).toBe(1);
   });
 
+  it("zeigt Teamkolleg:innen desselben Coaches nur per Spitzname", async () => {
+    const { admin, coachA, max, dayId } = await setup();
+    const mateUser = await createUser({
+      role: "athlete",
+      coachId: coachA.user._id,
+      name: "Tom Trainer",
+    });
+    const mate = await login(mateUser.email);
+    const template = await weeklyTemplate(admin.bearer);
+    const discover = await api()
+      .get("/api/v1/me/challenges/discover")
+      .set("Authorization", max.bearer);
+    const roundId = (discover.body as ChallengeListResponse).items[0]!.id;
+    expect(template.currentRound?.status).toBe("running");
+
+    await setNickname(max.bearer, "Max_M");
+    await setNickname(mate.bearer, "Tommy");
+    for (const athlete of [max, mate]) {
+      await api()
+        .post(`/api/v1/me/challenges/${roundId}/join`)
+        .set("Authorization", athlete.bearer)
+        .expect(200);
+    }
+    await completeWorkout(max.bearer, dayId);
+
+    const view = await api()
+      .get(`/api/v1/me/challenges/${roundId}`)
+      .set("Authorization", max.bearer);
+    const standings = (view.body as ChallengeDetail).standings;
+    // Eigener Eintrag mit Klarnamen, der Kollege desselben Coaches nur per Spitzname.
+    expect(standings.find((s) => s.isMe)!.name).toBe("Max Muster");
+    expect(standings.find((s) => !s.isMe)!.name).toBe("Tommy");
+  });
+
   it("zeigt Abzeichen und meldet Ergebnisse mit Stufe, ohne Mail", async () => {
     const { admin, max, dayId } = await setup();
     await weeklyTemplate(admin.bearer);
