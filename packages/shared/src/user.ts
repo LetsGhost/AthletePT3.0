@@ -37,13 +37,19 @@ export const emailSchema = z
   .toLowerCase()
   .pipe(z.email("Ungültige E-Mail-Adresse").max(254));
 
+// Erkennt Links bzw. Domains im Namen. Namen landen in offiziellen Einladungs-/Hinweismails; ein
+// Coach könnte sonst einen Phishing-Link als „Name" an eine beliebige Adresse schicken lassen.
+const linkLikeName =
+  /:\/\/|www\.|\b[\p{L}0-9-]+\.(?:com|net|org|io|co|de|ru|cn|info|biz|xyz|top|link|app|dev|me|tv|online|site|shop)\b/iu;
+
 export const personNameSchema = z
   .string()
   .trim()
   .min(1, "Name fehlt")
   .max(100)
   // Steuerzeichen wie Zeilenumbrüche landen sonst im Klartext-Teil von Mails.
-  .regex(/^\P{Cc}*$/u, "Der Name darf keine Zeilenumbrüche oder Steuerzeichen enthalten");
+  .regex(/^\P{Cc}*$/u, "Der Name darf keine Zeilenumbrüche oder Steuerzeichen enthalten")
+  .refine((value) => !linkLikeName.test(value), "Der Name darf keinen Link oder keine Domain enthalten");
 
 /** Öffentliche Darstellung eines Users. Enthält nie Passwort-Daten. */
 export const userSchema = z.object({
