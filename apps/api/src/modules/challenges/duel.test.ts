@@ -264,9 +264,10 @@ describe("Duelle", () => {
       .post(`/api/v1/me/duels/${first.body.id}/decline`)
       .set("Authorization", lena.bearer);
     expect(declined.status).toBe(204);
+    // Bei einer Einladung per E-Mail verrät die Ablehnung weder Konto noch Namen des Gegners.
     expect((await notifications(max.bearer)).items[0]).toMatchObject({
       kind: "duel_declined",
-      title: "Lena B. hat abgelehnt",
+      title: "Deine Einladung wurde abgelehnt",
     });
     const again = await api()
       .post(`/api/v1/me/duels/${first.body.id}/accept`)
@@ -279,6 +280,56 @@ describe("Duelle", () => {
       .post(`/api/v1/me/duels/${first.body.id}/accept`)
       .set("Authorization", outsider.bearer);
     expect(foreign.status).toBe(404);
+  });
+
+  it("zeigt dem Coach die eingeladene Adresse eines offenen Duells nicht", async () => {
+    const { max, maxId, coachA } = await setup();
+    const created = await challenge(max.bearer, "lena@example.com");
+    expect(created.status).toBe(201);
+
+    // Der Athlet selbst (Herausforderer) sieht die von ihm eingegebene Adresse.
+    expect((await getDuel(max.bearer, created.body.id)).duel).toMatchObject({
+      invitedEmail: "lena@example.com",
+    });
+
+    // Sein Coach sieht dasselbe Duell, aber ohne die Adresse.
+    const teamA = await api()
+      .get("/api/v1/coach/challenges/duels")
+      .set("Authorization", coachA.bearer);
+    expect((teamA.body as TeamDuelListResponse).items).toEqual([
+      expect.objectContaining({
+        athleteId: maxId,
+        challenge: expect.objectContaining({
+          duel: expect.objectContaining({ invitedEmail: null }),
+        }),
+      }),
+    ]);
+  });
+
+  it("nennt bei einer abgelehnten Revanche wieder den Namen", async () => {
+    const { max, lena } = await setup();
+    const created = await challenge(max.bearer, "lena@example.com");
+    await api()
+      .post(`/api/v1/me/duels/${created.body.id}/accept`)
+      .set("Authorization", lena.bearer);
+    await api()
+      .post(`/api/v1/me/duels/${created.body.id}/give-up`)
+      .set("Authorization", max.bearer);
+
+    const rematch = await api()
+      .post(`/api/v1/me/duels/${created.body.id}/rematch`)
+      .set("Authorization", max.bearer);
+    expect(rematch.status).toBe(201);
+    const declined = await api()
+      .post(`/api/v1/me/duels/${rematch.body.id}/decline`)
+      .set("Authorization", lena.bearer);
+    expect(declined.status).toBe(204);
+
+    // Bei einer Revanche kennen sich beide bereits, daher wieder mit Namen.
+    const declinedNote = (await notifications(max.bearer)).items.find(
+      (n) => n.kind === "duel_declined",
+    );
+    expect(declinedNote?.title).toBe("Lena B. hat abgelehnt");
   });
 
   it("beendet beim Aufgeben, meldet Ergebnisse und bietet Revanche", async () => {

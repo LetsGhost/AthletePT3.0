@@ -241,11 +241,17 @@ export async function declineDuel(athleteId: string, id: string) {
     { _id: duel._id, "invite.status": "pending" },
     { $set: { "invite.status": "declined", "invite.respondedAt": new Date() } },
   );
+  // Bei einer Einladung per E-Mail kennt der Herausforderer den Gegner nicht. Dann keinen Namen
+  // melden, sonst bestätigt die Ablehnung Konto und Name einer Person, die den Kontakt ablehnt.
+  // Bei einer Revanche kennen sich beide bereits.
+  const title = duel.rematchOfId
+    ? `${await nameForChallenger(duel, athleteId)} hat abgelehnt`
+    : "Deine Einladung wurde abgelehnt";
   await notify([
     {
       userId: duel.createdById!,
       kind: "duel_declined",
-      title: `${await nameForChallenger(duel, athleteId)} hat abgelehnt`,
+      title,
       text: `${duel.title} · vielleicht beim nächsten Mal`,
       challengeId: duel._id,
     },
