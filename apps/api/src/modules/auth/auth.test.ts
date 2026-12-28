@@ -315,6 +315,20 @@ describe("Sofortiger Widerruf von Access-Tokens", () => {
     expect((await me(`Bearer ${refreshed.body.accessToken as string}`)).status).toBe(200);
   });
 
+  it("entwertet Access-Tokens sofort, wenn Token-Diebstahl erkannt wird", async () => {
+    const { bearer, cookie } = await createAndLogin();
+    const first = await api().post("/api/v1/auth/refresh").set("Cookie", cookie);
+    expect(first.status).toBe(200);
+    // Rotation aus dem Kulanzfenster schieben, dann das alte Cookie wiederverwenden (Diebstahl).
+    await SessionModel.updateMany(
+      { rotatedAt: { $ne: null } },
+      { rotatedAt: new Date(Date.now() - 60_000) },
+    );
+    expect((await api().post("/api/v1/auth/refresh").set("Cookie", cookie)).status).toBe(401);
+    // Das ursprüngliche Access-Token gilt danach nicht mehr bis zum Ablauf, sondern sofort nicht.
+    expect((await me(bearer)).body.code).toBe("token_revoked");
+  });
+
   it("weist Tokens ab, deren Rolle nicht mehr stimmt", async () => {
     const { user, bearer } = await createAndLogin({ role: "coach" });
     await UserModel.updateOne({ _id: user._id }, { role: "athlete" });
