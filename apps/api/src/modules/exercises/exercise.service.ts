@@ -295,6 +295,12 @@ export async function updateExercise(auth: AuthContext, id: string, input: Updat
     await assertAvailable(auth, catalog, ownerOf(auth, catalog), keys, exercise._id);
   }
   exercise.set({ ...input, ...keys, lastWriteVia: writeSource(auth) });
+  // Eine Inhaltsänderung nach dem Einreichen zieht den Vorschlag zurück: Der Sysadmin hat einen
+  // anderen Inhalt geprüft, als jetzt vorliegt. Sonst könnte der Coach nach der Prüfung Text und
+  // Video-Link austauschen, und der Sysadmin veröffentlicht (nur per ID) ungeprüften Inhalt global.
+  if (exercise.submittedAt) {
+    exercise.submittedAt = null;
+  }
   await exercise.save();
   return toExerciseDto(exercise);
 }
