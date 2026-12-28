@@ -129,8 +129,10 @@ export async function confirmPasswordReset(token: string, password: string) {
     }
     target.passwordHash = passwordHash;
     await target.save({ session });
+    // In derselben Transaktion abmelden und tokenVersion erhöhen: Ein Teilabbruch darf nicht das
+    // neue Passwort setzen und zugleich eine Sitzung des Eindringlings gültig lassen.
+    await revokeAllSessions(target._id, undefined, session);
     return target;
   });
-  await revokeAllSessions(user._id);
   logger.info("Passwort per Reset-Link geändert", { userId: user._id.toString() });
 }
