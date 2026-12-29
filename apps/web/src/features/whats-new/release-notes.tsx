@@ -17,6 +17,7 @@ import {
   Plus,
   Replace,
   Shuffle,
+  Sparkles,
   Swords,
   Timer,
   Trash2,
@@ -106,6 +107,40 @@ function protocolPreview(name: string) {
 }
 
 export const releaseNotes: WhatsNewRelease[] = [
+  {
+    id: "3.7",
+    version: "3.7",
+    date: "2026-12-29",
+    items: [
+      {
+        title: "Alle Neuerungen zum Nachlesen",
+        text: "In den Einstellungen findest du unter „Was ist neu“ jetzt jede Version, auch die vergangenen. So entdeckst du Funktionen, die du verpasst hast.",
+        icon: Sparkles,
+        preview: (
+          <PreviewStack>
+            <PreviewRow variant="highlight">
+              <PreviewText grow>Version 3.7</PreviewText>
+              <PreviewText size="sm" tone="accent">
+                Neu
+              </PreviewText>
+            </PreviewRow>
+            <PreviewRow variant="box">
+              <PreviewText grow>Version 3.6</PreviewText>
+              <PreviewText size="sm" muted>
+                25.12.
+              </PreviewText>
+            </PreviewRow>
+            <PreviewRow variant="box">
+              <PreviewText grow>Version 3.5</PreviewText>
+              <PreviewText size="sm" muted>
+                05.11.
+              </PreviewText>
+            </PreviewRow>
+          </PreviewStack>
+        ),
+      },
+    ],
+  },
   {
     id: "3.6",
     version: "3.6",

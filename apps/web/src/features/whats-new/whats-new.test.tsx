@@ -13,8 +13,9 @@ import { buildUser } from "@/test/server";
 
 import { PreviewButton } from "./preview-kit";
 import type * as ReleaseNotes from "./release-notes";
-import { openWhatsNew, releaseFor } from "./store";
+import { openWhatsNew, releaseFor, releasesFor } from "./store";
 import type { WhatsNewRelease } from "./types";
+import { WhatsNewArchive } from "./whats-new-archive";
 import { WhatsNew } from "./whats-new-dialog";
 
 const releases: WhatsNewRelease[] = [
@@ -191,6 +192,51 @@ describe("Was ist neu", () => {
     expect(
       releaseFor("athlete", releases, { ownPlan: true, ownWeek: false })?.items.map((x) => x.title),
     ).toEqual(["Pausentimer", "Eigener Plan", "Schneller"]);
+  });
+});
+
+describe("Alle Versionen", () => {
+  function renderArchive(onClose = vi.fn()) {
+    const queryClient = createQueryClient();
+    queryClient.setQueryData(athleteKeys.myPermissions(), noPermissions);
+    render(
+      <QueryClientProvider client={queryClient}>
+        <WhatsNewArchive open onClose={onClose} releases={releases} />
+      </QueryClientProvider>,
+    );
+    return onClose;
+  }
+
+  it("listet auch vergangene Versionen, neueste zuerst und nach Rolle gefiltert", () => {
+    signIn();
+    renderArchive();
+
+    const entries = screen.getAllByRole("listitem");
+    expect(entries).toHaveLength(2);
+    expect(entries[0]).toHaveTextContent("Version 2.0");
+    expect(entries[0]).toHaveTextContent("Pausentimer · Schneller");
+    expect(entries[1]).toHaveTextContent("Version 1.0");
+  });
+
+  it("öffnet eine vergangene Version und führt zurück zur Liste", async () => {
+    signIn();
+    const onClose = renderArchive();
+
+    await userEvent.click(screen.getByRole("button", { name: /Version 1\.0/ }));
+    expect(screen.getByRole("dialog", { name: "Alt" })).toHaveTextContent("Neu in Version 1.0");
+    await userEvent.click(screen.getByRole("button", { name: "Fertig" }));
+
+    expect(screen.getByRole("dialog", { name: "Was ist neu" })).toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+    // Ansehen im Archiv ändert nicht, welches Release als gesehen gilt.
+    expect(localStorage.getItem("atp-whats-new")).toBeNull();
+  });
+
+  it("lässt Versionen ohne passende Einträge weg", () => {
+    const list: WhatsNewRelease[] = [{ ...releases[0]!, id: "c", roles: ["coach"] }, releases[1]!];
+
+    expect(releasesFor("athlete", list).map((release) => release.id)).toEqual(["test-1"]);
+    expect(releasesFor("coach", list).map((release) => release.id)).toEqual(["c", "test-1"]);
   });
 });
 
