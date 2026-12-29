@@ -4,6 +4,7 @@ import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
+import { DialogSlot } from "@/components/ui/dialog-slot";
 import { ExerciseDetailsDialog } from "@/features/exercises/exercise-details-dialog";
 import { cn } from "@/lib/cn";
 
@@ -93,12 +94,15 @@ export function DayContent({
         </ol>
       </section>
 
-      {details && (
-        <ExerciseDetailsDialog
-          exercise={details}
-          onOpenChange={(open) => !open && setDetails(null)}
-        />
-      )}
+      <DialogSlot item={details}>
+        {(exercise, open) => (
+          <ExerciseDetailsDialog
+            open={open}
+            exercise={exercise}
+            onOpenChange={(next) => !next && setDetails(null)}
+          />
+        )}
+      </DialogSlot>
     </div>
   );
 }

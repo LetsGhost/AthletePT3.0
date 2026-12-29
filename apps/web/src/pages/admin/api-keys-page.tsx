@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { DialogSlot } from "@/components/ui/dialog-slot";
 import { EmptyState } from "@/components/ui/empty-state";
 import { QueryState, SkeletonList } from "@/components/ui/query-state";
 import { toast } from "@/components/ui/toast-store";
@@ -207,24 +208,26 @@ export default function ApiKeysPage() {
       </QueryState>
 
       <CreateApiKeyDialog open={createOpen} onOpenChange={setCreateOpen} />
-      {action?.type === "edit" && (
-        <EditApiKeyDialog apiKey={action.apiKey} open onOpenChange={close} />
-      )}
-      {action?.type === "audit" && (
-        <ApiKeyAuditDialog apiKey={action.apiKey} open onOpenChange={close} />
-      )}
-      {action?.type === "revoke" && (
-        <ConfirmDialog
-          open
-          onOpenChange={close}
-          title={`„${action.apiKey.name}“ zurückziehen?`}
-          description="Die App verliert sofort den Zugriff. Das lässt sich nicht rückgängig machen; für einen neuen Zugang bekommt der Nutzer einen neuen Link."
-          confirmLabel="Zurückziehen"
-          destructive
-          loading={revoke.isPending}
-          onConfirm={() => void handleRevoke(action.apiKey)}
-        />
-      )}
+      <DialogSlot item={action?.type === "edit" && action.apiKey}>
+        {(apiKey, open) => <EditApiKeyDialog apiKey={apiKey} open={open} onOpenChange={close} />}
+      </DialogSlot>
+      <DialogSlot item={action?.type === "audit" && action.apiKey}>
+        {(apiKey, open) => <ApiKeyAuditDialog apiKey={apiKey} open={open} onOpenChange={close} />}
+      </DialogSlot>
+      <DialogSlot item={action?.type === "revoke" && action.apiKey}>
+        {(apiKey, open) => (
+          <ConfirmDialog
+            open={open}
+            onOpenChange={close}
+            title={`„${apiKey.name}“ zurückziehen?`}
+            description="Die App verliert sofort den Zugriff. Das lässt sich nicht rückgängig machen; für einen neuen Zugang bekommt der Nutzer einen neuen Link."
+            confirmLabel="Zurückziehen"
+            destructive
+            loading={revoke.isPending}
+            onConfirm={() => void handleRevoke(apiKey)}
+          />
+        )}
+      </DialogSlot>
     </>
   );
 }

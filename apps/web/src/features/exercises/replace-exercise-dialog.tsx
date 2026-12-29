@@ -13,6 +13,7 @@ import { ExercisePicker } from "./exercise-picker";
 import { muscleSummary } from "./labels";
 
 interface ReplaceExerciseDialogProps {
+  open: boolean;
   exercise: OwnedExercise;
   /** Was mit Plänen und Trainings passiert, z. B. „Pläne und Trainings von Anna …“. */
   consequence: string;
@@ -24,6 +25,7 @@ interface ReplaceExerciseDialogProps {
  * Hinweis, deshalb lohnt sie sich, wenn nicht offensichtlich ist, warum ersetzt wurde.
  */
 export function ReplaceExerciseDialog({
+  open,
   exercise,
   consequence,
   onOpenChange,
@@ -51,7 +53,7 @@ export function ReplaceExerciseDialog({
 
   return (
     <Dialog
-      open
+      open={open}
       onOpenChange={onOpenChange}
       title={`„${exercise.name}“ ersetzen`}
       description={consequence}

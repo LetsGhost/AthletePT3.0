@@ -7,6 +7,7 @@ import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Dialog } from "@/components/ui/dialog";
+import { DialogSlot } from "@/components/ui/dialog-slot";
 import { QueryState, SkeletonList } from "@/components/ui/query-state";
 import { TextField } from "@/components/ui/text-field";
 import { TextareaField } from "@/components/ui/textarea-field";
@@ -116,7 +117,9 @@ function Actions({ challenge }: { challenge: ChallengeDetail }) {
           <Trash2 aria-hidden="true" className="size-4" /> Löschen
         </Button>
       )}
-      {dialog === "edit" && <EditDialog challenge={challenge} open onOpenChange={close} />}
+      <DialogSlot item={dialog === "edit"}>
+        {(_, open) => <EditDialog challenge={challenge} open={open} onOpenChange={close} />}
+      </DialogSlot>
       <ConfirmDialog
         open={dialog === "end"}
         onOpenChange={close}

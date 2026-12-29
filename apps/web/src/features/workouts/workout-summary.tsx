@@ -26,6 +26,7 @@ import { WorkoutChallenges } from "@/features/challenges/workout-challenges";
 import { formatPercent } from "@/features/stats/format";
 import { cn } from "@/lib/cn";
 import { formatNumber } from "@/lib/format";
+import { useCountUp } from "@/lib/use-count-up";
 
 import { useMyWeek, useWorkoutCompletion } from "./api";
 import { DeviatingBadge } from "./deviating-badge";
@@ -266,7 +267,10 @@ interface SummaryContentProps {
 export function WorkoutSummaryContent({ log, past = false }: SummaryContentProps) {
   const week = useMyWeek();
   const { volume, change, minutes } = summarize(log);
-  const duration = durationParts(minutes);
+  // Ab einer Stunde erst ab 60 zählen, sonst springt die Einheit unterwegs von „min“ auf „h“.
+  const shownMinutes = useCountUp(minutes, minutes >= 60 ? 60 : Math.min(1, minutes), !past);
+  const shownVolume = useCountUp(volume, 0, !past);
+  const duration = durationParts(shownMinutes);
   const weekData = week.data;
   const showWeek =
     weekData !== undefined &&
@@ -275,7 +279,7 @@ export function WorkoutSummaryContent({ log, past = false }: SummaryContentProps
     log.date <= weekData.endDate;
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className={cn("flex flex-col gap-3", !past && "stagger-in")}>
       <NewRecords records={log.newRecords} exercises={log.exercises} past={past} />
 
       <dl className="grid grid-cols-2 gap-3">
@@ -289,7 +293,7 @@ export function WorkoutSummaryContent({ log, past = false }: SummaryContentProps
         <StatTile
           icon={Activity}
           label="Volumen"
-          value={volume > 0 ? formatNumber(volume) : "–"}
+          value={volume > 0 ? formatNumber(shownVolume) : "–"}
           unit={volume > 0 ? "kg" : undefined}
         >
           {volume > 0 && change !== null && <VolumeChange change={change} />}
@@ -332,8 +336,8 @@ export function WorkoutSummary({ log, onEdit }: WorkoutSummaryProps) {
     <div className="mx-auto flex max-w-md flex-col gap-3 py-2">
       <title>Training abgeschlossen · AthletePT</title>
       <div className="mb-2 flex items-center gap-4">
-        <span className="bg-primary text-on-primary flex size-14 shrink-0 items-center justify-center rounded-full">
-          <Check aria-hidden="true" className="size-7" strokeWidth={2.6} />
+        <span className="bg-primary text-on-primary animate-badge-in flex size-14 shrink-0 items-center justify-center rounded-full">
+          <Check aria-hidden="true" className="check-drawn size-7" strokeWidth={2.6} />
         </span>
         <div className="min-w-0">
           <h1
