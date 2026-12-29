@@ -48,41 +48,39 @@ function initialDraft(log: WorkoutLog): WorkoutDraft {
   return draftFromLog(log);
 }
 
+/**
+ * Bewusst kurz: Die Anzeige muss auch bei 320 px neben den Satzzähler passen. Bricht sie um,
+ * springt bei jedem Speichern die ganze Seite. Einzelheiten zu Konflikten zeigt der Hinweis darunter.
+ */
 const saveStateText: Record<SaveState, string> = {
   saved: "Alles gespeichert",
-  pending: "Änderungen werden gleich gespeichert",
+  // Gleicher Text wie beim Speichern, damit die Anzeige nicht bei jeder Eingabe zweimal wechselt.
+  pending: "Wird gespeichert …",
   saving: "Wird gespeichert …",
-  offline: "Offline: auf dem Gerät gesichert, wird gesendet, sobald du wieder Netz hast",
-  invalid: "Bitte die markierten Felder korrigieren",
-  conflict: "Das Training wurde an anderer Stelle geändert",
-  rejected: "Speichern nicht möglich",
-  error: "Speichern fehlgeschlagen, neuer Versuch läuft",
+  offline: "Offline gesichert",
+  invalid: "Eingaben prüfen",
+  conflict: "Neuerer Stand",
+  rejected: "Nicht gespeichert",
+  error: "Neuer Versuch läuft",
 };
 
+/** Immer genau eine Zeile, das Icon steht fest am rechten Rand. */
 function SaveIndicator({ state }: { state: SaveState }) {
+  const busy = state === "saving" || state === "pending";
   const Icon =
-    state === "saved"
-      ? Check
-      : state === "saving" || state === "pending"
-        ? Loader2
-        : state === "offline"
-          ? CloudOff
-          : AlertTriangle;
+    state === "saved" ? Check : busy ? Loader2 : state === "offline" ? CloudOff : AlertTriangle;
   return (
     <p
       role="status"
       className={cn(
-        "flex items-center gap-1.5 text-sm",
+        "flex min-w-0 items-center gap-1.5 text-sm",
         state === "invalid" || state === "conflict" || state === "rejected" || state === "error"
           ? "text-danger"
           : "text-muted",
       )}
     >
-      <Icon
-        aria-hidden="true"
-        className={cn("size-4 shrink-0", state === "saving" && "animate-spin")}
-      />
-      {saveStateText[state]}
+      <span className="truncate">{saveStateText[state]}</span>
+      <Icon aria-hidden="true" className={cn("size-4 shrink-0", busy && "animate-spin")} />
     </p>
   );
 }
@@ -92,8 +90,8 @@ function WorkoutProgress({ draft, state }: { draft: WorkoutDraft; state: SaveSta
   const { done, total } = setProgress(draft);
   return (
     <div className="bg-bg/90 sticky top-16 z-10 -mx-4 flex flex-col gap-2 px-4 py-2 backdrop-blur lg:top-0 lg:mx-0 lg:px-0">
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-        <p className="text-sm tabular-nums">
+      <div className="flex items-center justify-between gap-4">
+        <p className="shrink-0 text-sm tabular-nums">
           <span className="font-semibold">{done}</span> von {total} Sätzen
         </p>
         <SaveIndicator state={state} />

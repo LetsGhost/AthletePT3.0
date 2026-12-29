@@ -298,6 +298,27 @@ describe("Training starten und absagen", () => {
 });
 
 describe("Training durchführen", () => {
+  it("wechselt die Speicheranzeige je Eingabe nur einmal hin und zurück", async () => {
+    signInAsAthlete();
+    const saves = mockWorkout(buildWorkoutLog());
+    const user = userEvent.setup();
+    renderApp("/workouts/6acd3920c0072ec254663e01");
+
+    const status = await screen.findByText("Alles gespeichert");
+    const texts: string[] = [];
+    const observer = new MutationObserver(() => {
+      if (texts.at(-1) !== status.textContent) texts.push(status.textContent);
+    });
+    observer.observe(status, { childList: true, characterData: true, subtree: true });
+
+    await user.click(screen.getByRole("checkbox", { name: "Bankdrücken, Satz 1 erledigt" }));
+    await waitFor(() => expect(saves).toHaveLength(1), { timeout: 4000 });
+    await waitFor(() => expect(texts).toEqual(["Wird gespeichert …", "Alles gespeichert"]));
+    // Dasselbe Element bleibt stehen, es wird nie ausgehängt.
+    expect(status).toBeInTheDocument();
+    observer.disconnect();
+  });
+
   it("speichert Eingaben automatisch mit Revision", async () => {
     signInAsAthlete();
     const saves = mockWorkout(buildWorkoutLog());
@@ -629,7 +650,7 @@ describe("Training durchführen", () => {
     expect(reps).toHaveAttribute("aria-invalid", "true");
     expect(await screen.findByText("Satz 1: Bitte eine Zahl")).toBeInTheDocument();
     expect(
-      await screen.findByText("Bitte die markierten Felder korrigieren", undefined, {
+      await screen.findByText("Eingaben prüfen", undefined, {
         timeout: 4000,
       }),
     ).toBeInTheDocument();
@@ -679,8 +700,9 @@ describe("Training durchführen", () => {
     expect(
       await screen.findByRole("button", { name: /Neu laden/ }, { timeout: 4000 }),
     ).toBeInTheDocument();
-    expect(screen.getAllByText("Speichern nicht möglich").length).toBeGreaterThan(0);
-    expect(screen.queryByText(/neuer Versuch läuft/)).toBeNull();
+    expect(screen.getByText("Speichern nicht möglich")).toBeInTheDocument();
+    expect(screen.getByText("Nicht gespeichert")).toBeInTheDocument();
+    expect(screen.queryByText(/neuer Versuch läuft/i)).toBeNull();
     expect(puts).toBe(1);
 
     // Weitere Eingaben nur noch lokal sichern, nicht erneut senden.
@@ -708,7 +730,7 @@ describe("Training durchführen", () => {
     await user.click(await screen.findByRole("checkbox", { name: "Bankdrücken, Satz 1 erledigt" }));
 
     expect(
-      await screen.findByText(/neuer Versuch läuft/, undefined, { timeout: 4000 }),
+      await screen.findByText(/neuer Versuch läuft/i, undefined, { timeout: 4000 }),
     ).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Neu laden/ })).toBeNull();
   });
