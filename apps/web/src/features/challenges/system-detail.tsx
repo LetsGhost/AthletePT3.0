@@ -9,6 +9,7 @@ import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { DialogSlot } from "@/components/ui/dialog-slot";
 import { toast } from "@/components/ui/toast-store";
 import { cn } from "@/lib/cn";
 import { ApiError, errorMessage } from "@/lib/http";
@@ -77,17 +78,19 @@ export function SystemMembership({ challenge }: { challenge: ChallengeDetail }) 
         >
           <Globe aria-hidden="true" className="size-5" /> Beitreten
         </Button>
-        {nicknameOpen && (
-          <NicknameDialog
-            open
-            onOpenChange={setNicknameOpen}
-            submitLabel="Beitreten"
-            onSaved={() => {
-              setNicknameOpen(false);
-              doJoin();
-            }}
-          />
-        )}
+        <DialogSlot item={nicknameOpen}>
+          {(_, open) => (
+            <NicknameDialog
+              open={open}
+              onOpenChange={setNicknameOpen}
+              submitLabel="Beitreten"
+              onSaved={() => {
+                setNicknameOpen(false);
+                doJoin();
+              }}
+            />
+          )}
+        </DialogSlot>
       </>
     );
   }

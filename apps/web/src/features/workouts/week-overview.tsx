@@ -11,6 +11,7 @@ import { Link } from "react-router";
 
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
+import { SlidePanel } from "@/components/ui/slide-panel";
 import { PlanTypeBadge } from "@/features/plans/plan-type-badge";
 import { cn } from "@/lib/cn";
 
@@ -77,96 +78,100 @@ export function WeekOverview({ week, dayHref, logHref }: WeekOverviewProps) {
         </div>
       )}
 
-      <ol className="flex flex-col gap-2" aria-label="Wochentage">
-        {weekdays.map((weekday) => {
-          const date = dateOfWeekday(week.startDate, weekday);
-          const days = week.days.filter((d) => d.weekday === weekday);
-          const activity = week.activities[weekday - 1];
-          const isToday = date === week.today;
-          return (
-            <li
-              key={weekday}
-              aria-current={isToday ? "date" : undefined}
-              className={cn(
-                "flex flex-col gap-1.5 rounded-card border p-2 sm:flex-row sm:items-start sm:gap-3",
-                isToday ? "border-accent" : "border-transparent",
-              )}
-            >
-              <span className="text-muted shrink-0 pt-2 text-sm sm:w-36">
-                {formatWeekdayDate(date)}
-                {isToday && (
-                  <span className="text-text font-medium whitespace-nowrap"> · heute</span>
+      <SlidePanel order={week.week} className="flex flex-col gap-4">
+        <ol className="flex flex-col gap-2" aria-label="Wochentage">
+          {weekdays.map((weekday) => {
+            const date = dateOfWeekday(week.startDate, weekday);
+            const days = week.days.filter((d) => d.weekday === weekday);
+            const activity = week.activities[weekday - 1];
+            const isToday = date === week.today;
+            return (
+              <li
+                key={weekday}
+                aria-current={isToday ? "date" : undefined}
+                className={cn(
+                  "flex flex-col gap-1.5 rounded-card border p-2 sm:flex-row sm:items-start sm:gap-3",
+                  isToday ? "border-accent" : "border-transparent",
                 )}
-              </span>
-              <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-                {days.length > 0 && (
-                  <ul className="flex flex-col gap-1.5">
-                    {days.map((day) => (
-                      <DayItem key={day.dayId} day={day} href={dayHref(day)} />
-                    ))}
-                  </ul>
-                )}
-                {activity && (
-                  <p className="flex items-center gap-2 px-3 py-2 text-sm">
-                    <Footprints aria-hidden="true" className="text-muted size-4 shrink-0" />
-                    {activity}
-                  </p>
-                )}
-                {days.length === 0 && !activity && (
-                  <p className="text-muted px-3 py-2 text-sm">Frei</p>
-                )}
-              </div>
-            </li>
-          );
-        })}
-      </ol>
-
-      {flexible.length > 0 && (
-        <section aria-labelledby="week-flexible" className="flex flex-col gap-2">
-          <h3 id="week-flexible" className="text-sm font-medium">
-            Ohne festen Tag
-          </h3>
-          <ul className="flex flex-col gap-1.5">
-            {flexible.map((day) => (
-              <DayItem key={day.dayId} day={day} href={dayHref(day)} />
-            ))}
-          </ul>
-        </section>
-      )}
-
-      {week.otherLogs.length > 0 && (
-        <section aria-labelledby="week-other" className="flex flex-col gap-2">
-          <h3 id="week-other" className="text-sm font-medium">
-            Aus einem früheren Plan
-          </h3>
-          <ul className="flex flex-col gap-1.5">
-            {week.otherLogs.map((log) => {
-              const href = logHref(log);
-              const content = (
-                <>
-                  <span className="min-w-0 flex-1">
-                    <span className="font-medium">{log.dayName}</span>
-                    <span className="text-muted block text-sm">{formatWeekdayDate(log.date)}</span>
-                  </span>
-                  <WorkoutStatusBadge status={log.status} />
-                </>
-              );
-              const classes = "bg-inset flex min-h-11 items-center gap-2 rounded-card px-3 py-2";
-              return (
-                <li key={log.id}>
-                  {href ? (
-                    <Link to={href} className={classes}>
-                      {content}
-                    </Link>
-                  ) : (
-                    <div className={classes}>{content}</div>
+              >
+                <span className="text-muted shrink-0 pt-2 text-sm sm:w-36">
+                  {formatWeekdayDate(date)}
+                  {isToday && (
+                    <span className="text-text font-medium whitespace-nowrap"> · heute</span>
                   )}
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-      )}
+                </span>
+                <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                  {days.length > 0 && (
+                    <ul className="flex flex-col gap-1.5">
+                      {days.map((day) => (
+                        <DayItem key={day.dayId} day={day} href={dayHref(day)} />
+                      ))}
+                    </ul>
+                  )}
+                  {activity && (
+                    <p className="flex items-center gap-2 px-3 py-2 text-sm">
+                      <Footprints aria-hidden="true" className="text-muted size-4 shrink-0" />
+                      {activity}
+                    </p>
+                  )}
+                  {days.length === 0 && !activity && (
+                    <p className="text-muted px-3 py-2 text-sm">Frei</p>
+                  )}
+                </div>
+              </li>
+            );
+          })}
+        </ol>
+
+        {flexible.length > 0 && (
+          <section aria-labelledby="week-flexible" className="flex flex-col gap-2">
+            <h3 id="week-flexible" className="text-sm font-medium">
+              Ohne festen Tag
+            </h3>
+            <ul className="flex flex-col gap-1.5">
+              {flexible.map((day) => (
+                <DayItem key={day.dayId} day={day} href={dayHref(day)} />
+              ))}
+            </ul>
+          </section>
+        )}
+
+        {week.otherLogs.length > 0 && (
+          <section aria-labelledby="week-other" className="flex flex-col gap-2">
+            <h3 id="week-other" className="text-sm font-medium">
+              Aus einem früheren Plan
+            </h3>
+            <ul className="flex flex-col gap-1.5">
+              {week.otherLogs.map((log) => {
+                const href = logHref(log);
+                const content = (
+                  <>
+                    <span className="min-w-0 flex-1">
+                      <span className="font-medium">{log.dayName}</span>
+                      <span className="text-muted block text-sm">
+                        {formatWeekdayDate(log.date)}
+                      </span>
+                    </span>
+                    <WorkoutStatusBadge status={log.status} />
+                  </>
+                );
+                const classes = "bg-inset flex min-h-11 items-center gap-2 rounded-card px-3 py-2";
+                return (
+                  <li key={log.id}>
+                    {href ? (
+                      <Link to={href} className={classes}>
+                        {content}
+                      </Link>
+                    ) : (
+                      <div className={classes}>{content}</div>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        )}
+      </SlidePanel>
     </div>
   );
 }

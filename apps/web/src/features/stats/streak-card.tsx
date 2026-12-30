@@ -14,6 +14,7 @@ import { Link } from "react-router";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { QueryState, SkeletonList } from "@/components/ui/query-state";
+import { SlidePanel } from "@/components/ui/slide-panel";
 import { formatLongDate } from "@/features/workouts/format";
 import { cn } from "@/lib/cn";
 
@@ -275,7 +276,9 @@ export function StreakCard({ query, month, onMonthChange, logHref }: StreakCardP
         )}
         <QueryState query={query} loading={<SkeletonList rows={5} className="h-10" />}>
           {(activity) => (
-            <ActivityCalendar key={activity.month} data={activity} logHref={logHref} />
+            <SlidePanel order={activity.month}>
+              <ActivityCalendar key={activity.month} data={activity} logHref={logHref} />
+            </SlidePanel>
           )}
         </QueryState>
       </CardBody>

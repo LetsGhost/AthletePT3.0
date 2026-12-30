@@ -109,13 +109,102 @@
   --radius-tile: 1.25rem;
 }
 
-/* Animationen für den „Was ist neu“-Dialog (bei reduzierter Bewegung global abgeschaltet) */
+/*
+ * Animationen (bei reduzierter Bewegung global abgeschaltet). Eingänge mit `backwards` statt
+ * `both`: Ein dauerhaft gehaltenes `transform` würde `fixed`-Elemente darin verschieben.
+ */
 @theme {
   --animate-pop-in: pop-in 0.35s cubic-bezier(0.2, 0.9, 0.3, 1) both;
   --animate-fade-in: fade-in 0.25s ease-out both;
   --animate-slide-in: slide-in 0.3s ease-out both;
   --animate-wheel-in: wheel-in 0.2s cubic-bezier(0.2, 0.9, 0.3, 1.1) both;
 
+  --animate-pop-out: pop-out 0.15s ease-in forwards;
+  --animate-fade-out: fade-out 0.18s ease-in forwards;
+  --animate-sheet-in: sheet-in 0.3s cubic-bezier(0.2, 0.9, 0.3, 1) backwards;
+  --animate-sheet-out: sheet-out 0.18s ease-in forwards;
+  --animate-rise-in: rise-in 0.26s cubic-bezier(0.2, 0.9, 0.3, 1) backwards;
+  --animate-sink-out: sink-out 0.18s ease-in forwards;
+  --animate-collapse-open: collapse-open 0.24s cubic-bezier(0.2, 0.9, 0.3, 1) backwards;
+  --animate-collapse-close: collapse-close 0.2s ease-out forwards;
+  --animate-check-pop: check-pop 0.26s ease-out;
+  --animate-check-draw: check-draw 0.22s ease-out 0.06s backwards;
+  --animate-badge-in: badge-in 0.36s cubic-bezier(0.2, 0.9, 0.3, 1) backwards;
+
+  @keyframes pop-out {
+    to {
+      transform: scale(0.97);
+      opacity: 0;
+    }
+  }
+  @keyframes fade-out {
+    to {
+      opacity: 0;
+    }
+  }
+  /* Dialog am Handy: von unten herein und wieder hinaus */
+  @keyframes sheet-in {
+    from {
+      transform: translateY(100%);
+    }
+  }
+  @keyframes sheet-out {
+    to {
+      transform: translateY(100%);
+    }
+  }
+  /* Meldungen, Pausen-Timer und Karten im Abschluss */
+  @keyframes rise-in {
+    from {
+      transform: translateY(20px);
+      opacity: 0;
+    }
+  }
+  @keyframes sink-out {
+    to {
+      transform: translateY(16px);
+      opacity: 0;
+    }
+  }
+  /* Auf- und Zuklappen, siehe `Collapse` */
+  @keyframes collapse-open {
+    from {
+      grid-template-rows: 0fr;
+      opacity: 0;
+    }
+    to {
+      grid-template-rows: 1fr;
+    }
+  }
+  @keyframes collapse-close {
+    from {
+      grid-template-rows: 1fr;
+    }
+    to {
+      grid-template-rows: 0fr;
+      opacity: 0;
+    }
+  }
+  /* Haken: Kästchen federt, der Strich zeichnet sich vom kurzen zum langen Ende */
+  @keyframes check-pop {
+    35% {
+      transform: scale(0.86);
+    }
+    70% {
+      transform: scale(1.08);
+    }
+  }
+  @keyframes check-draw {
+    from {
+      stroke-dashoffset: -24;
+    }
+  }
+  @keyframes badge-in {
+    from {
+      transform: scale(0.5);
+      opacity: 0;
+    }
+  }
   @keyframes pop-in {
     from {
       transform: translateY(16px) scale(0.97);
@@ -145,6 +234,7 @@
 @layer base {
   html {
     -webkit-text-size-adjust: 100%;
+    interpolate-size: allow-keywords;
   }
 
   body {
@@ -171,15 +261,60 @@
     outline-offset: 2px;
   }
 
+  /* Native Ausklappbereiche; ältere Browser klappen wie bisher ohne Übergang */
+  details::details-content {
+    opacity: 0;
+    block-size: 0;
+    overflow: clip;
+    transition:
+      opacity 0.2s ease-out,
+      block-size 0.24s ease-out,
+      content-visibility 0.24s allow-discrete;
+  }
+  details[open]::details-content {
+    opacity: 1;
+    block-size: auto;
+  }
+
   @media (prefers-reduced-motion: reduce) {
+    details::details-content {
+      transition: none;
+    }
+
     *,
     *::before,
     *::after {
       animation-duration: 0.01ms !important;
+      animation-delay: 0s !important;
       animation-iteration-count: 1 !important;
       transition-duration: 0.01ms !important;
       scroll-behavior: auto !important;
     }
+  }
+}
+
+/* Lucide-Haken, der sich zeichnet (Strichlänge knapp 23) */
+@utility check-drawn {
+  & path {
+    stroke-dasharray: 24;
+    animation: var(--animate-check-draw);
+  }
+}
+
+/* Kinder steigen kurz nacheinander auf. Ab dem fünften gleichzeitig, damit niemand wartet. */
+@utility stagger-in {
+  & > * {
+    animation: var(--animate-rise-in);
+    animation-delay: 280ms;
+  }
+  & > :nth-child(1) {
+    animation-delay: 70ms;
+  }
+  & > :nth-child(2) {
+    animation-delay: 140ms;
+  }
+  & > :nth-child(3) {
+    animation-delay: 210ms;
   }
 }
 

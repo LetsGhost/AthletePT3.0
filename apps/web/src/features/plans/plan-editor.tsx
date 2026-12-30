@@ -14,6 +14,7 @@ import {
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { DialogSlot } from "@/components/ui/dialog-slot";
 import { TextField } from "@/components/ui/text-field";
 import { TextareaField } from "@/components/ui/textarea-field";
 import { toast } from "@/components/ui/toast-store";
@@ -316,24 +317,26 @@ export function PlanEditor({
         </div>
       </form>
 
-      {createRequest && (
-        <ExerciseFormDialog
-          open
-          onOpenChange={(open) => !open && setCreateRequest(null)}
-          catalog={exerciseCatalog}
-          initialName={createRequest.name}
-          onSaved={(exercise) => {
-            remember(exercise);
-            createRequest.onCreated(exercise);
-            setCreateRequest(null);
-          }}
-          onUseExisting={(exercise) => {
-            remember(exercise);
-            createRequest.onCreated(exercise);
-            setCreateRequest(null);
-          }}
-        />
-      )}
+      <DialogSlot item={createRequest}>
+        {(request, open) => (
+          <ExerciseFormDialog
+            open={open}
+            onOpenChange={(next) => !next && setCreateRequest(null)}
+            catalog={exerciseCatalog}
+            initialName={request.name}
+            onSaved={(exercise) => {
+              remember(exercise);
+              request.onCreated(exercise);
+              setCreateRequest(null);
+            }}
+            onUseExisting={(exercise) => {
+              remember(exercise);
+              request.onCreated(exercise);
+              setCreateRequest(null);
+            }}
+          />
+        )}
+      </DialogSlot>
 
       <ConfirmDialog
         open={blocker.state === "blocked"}

@@ -137,6 +137,8 @@ export function WorkoutEditor({ log, onReload, onCompleted }: WorkoutEditorProps
   const navigate = useNavigate();
   const [draft, setDraft] = useState(() => initialDraft(log));
   const [openIds, setOpenIds] = useState(() => initialOpen(log, draft));
+  // Übung, deren letzter Satz gerade abgehakt wurde: Sie klappt leicht verzögert zu.
+  const [finishedId, setFinishedId] = useState<string | null>(null);
   const running = log.status === "in_progress";
   const autosave = useWorkoutAutosave(log, draft, true);
   const rest = useRestTimer(log.id);
@@ -163,12 +165,14 @@ export function WorkoutEditor({ log, onReload, onCompleted }: WorkoutEditorProps
   const open = openSetCount(draft);
   useWakeLock(running);
 
-  const toggleOpen = (id: string) =>
+  const toggleOpen = (id: string) => {
+    setFinishedId(null);
     setOpenIds((ids) => {
       const next = new Set(ids);
       if (!next.delete(id)) next.add(id);
       return next;
     });
+  };
 
   const updateExercise = (index: number, next: DraftExercise) => {
     const previous = draft.exercises[index]!;
@@ -188,6 +192,7 @@ export function WorkoutEditor({ log, onReload, onCompleted }: WorkoutEditorProps
     // Fertig oder ausgelassen: zuklappen und mit der nächsten offenen Übung weitermachen.
     if ((checked && isExerciseComplete(next)) || (next.skipped && !previous.skipped)) {
       const following = nextOpenExercise(exercises, index);
+      setFinishedId(checked ? next.id : null);
       setOpenIds((ids) => {
         const nextIds = new Set(ids);
         nextIds.delete(next.id);
@@ -284,6 +289,7 @@ export function WorkoutEditor({ log, onReload, onCompleted }: WorkoutEditorProps
           draft={exerciseDraft}
           errors={errors}
           open={openIds.has(exerciseDraft.id)}
+          justFinished={finishedId === exerciseDraft.id}
           onToggleOpen={() => toggleOpen(exerciseDraft.id)}
           onChange={(next) => updateExercise(index, next)}
           onRemove={
