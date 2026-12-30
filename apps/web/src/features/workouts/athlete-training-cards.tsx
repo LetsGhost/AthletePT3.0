@@ -5,6 +5,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { Dialog } from "@/components/ui/dialog";
+import { DialogSlot } from "@/components/ui/dialog-slot";
 import { EmptyState } from "@/components/ui/empty-state";
 import { QueryState, SkeletonList } from "@/components/ui/query-state";
 import { TextField } from "@/components/ui/text-field";
@@ -17,11 +18,13 @@ import { WorkoutList } from "./workout-list";
 
 /** Wochenplan bearbeiten: vom Coach oder vom Athleten selbst (`athleteName` fehlt dann). */
 export function WeeklyActivitiesDialog({
+  open,
   athleteId,
   athleteName,
   activities,
   onOpenChange,
 }: {
+  open: boolean;
   athleteId: string;
   athleteName?: string;
   activities: (string | null)[];
@@ -32,7 +35,7 @@ export function WeeklyActivitiesDialog({
 
   return (
     <Dialog
-      open
+      open={open}
       onOpenChange={onOpenChange}
       title="Wochenplan bearbeiten"
       description={`Was ${athleteName ? `macht ${athleteName}` : "machst du"} außer dem Krafttraining, z. B. Laufen oder Fußball? Gilt jede Woche, unabhängig vom Trainingsplan.`}
@@ -112,14 +115,17 @@ export function AthleteWeekCard({
                 }}
                 logHref={(log) => `/coach/athletes/${athleteId}/workouts/${log.id}`}
               />
-              {editing && (
-                <WeeklyActivitiesDialog
-                  athleteId={athleteId}
-                  athleteName={athleteName}
-                  activities={data.activities}
-                  onOpenChange={setEditing}
-                />
-              )}
+              <DialogSlot item={editing}>
+                {(_, open) => (
+                  <WeeklyActivitiesDialog
+                    open={open}
+                    athleteId={athleteId}
+                    athleteName={athleteName}
+                    activities={data.activities}
+                    onOpenChange={setEditing}
+                  />
+                )}
+              </DialogSlot>
             </div>
           )}
         </QueryState>

@@ -10,6 +10,7 @@ import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { DialogSlot } from "@/components/ui/dialog-slot";
 import { EmptyState } from "@/components/ui/empty-state";
 import { QueryState, SkeletonList } from "@/components/ui/query-state";
 import { toast } from "@/components/ui/toast-store";
@@ -114,19 +115,25 @@ export function OwnedExerciseList({
                 </li>
               ))}
             </ul>
-            {replacing && (
-              <ReplaceExerciseDialog
-                exercise={replacing}
-                consequence={replaceConsequence(replacing)}
-                onOpenChange={(open) => !open && setReplacing(null)}
-              />
-            )}
-            {showing && (
-              <ExerciseDetailsDialog
-                exercise={showing}
-                onOpenChange={(open) => !open && setShowing(null)}
-              />
-            )}
+            <DialogSlot item={replacing}>
+              {(exercise, open) => (
+                <ReplaceExerciseDialog
+                  open={open}
+                  exercise={exercise}
+                  consequence={replaceConsequence(exercise)}
+                  onOpenChange={(next) => !next && setReplacing(null)}
+                />
+              )}
+            </DialogSlot>
+            <DialogSlot item={showing}>
+              {(exercise, open) => (
+                <ExerciseDetailsDialog
+                  open={open}
+                  exercise={exercise}
+                  onOpenChange={(next) => !next && setShowing(null)}
+                />
+              )}
+            </DialogSlot>
           </div>
         )
       }

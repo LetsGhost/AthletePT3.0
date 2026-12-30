@@ -3,6 +3,7 @@ import { Check, ChevronDown, History, Minus, NotebookPen, Plus, Timer, Trash2 } 
 import { useId, useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import { Collapse } from "@/components/ui/collapse";
 import { inputClasses } from "@/components/ui/input-classes";
 import { TextareaField } from "@/components/ui/textarea-field";
 import { formatRest, formatSetGroup, formatTarget, groupSets } from "@/features/plans/format";
@@ -72,6 +73,8 @@ function SetRow({
   errorKey,
   onChange,
 }: SetRowProps) {
+  // Nur beim Antippen animieren, nicht beim Öffnen der Karte mit schon erledigten Sätzen.
+  const [ticked, setTicked] = useState(false);
   const amountField = timed ? "duration" : "reps";
   const weightError = errors[errorKey("weight")];
   const amountError = errors[errorKey(amountField)];
@@ -85,11 +88,17 @@ function SetRow({
     : "Zusatzsatz";
   const tag = label.warmup ? "Aufwärmen" : target ? null : "Extra";
   return (
-    <li className={cn(rowGrid, "rounded-card px-2 py-1.5", set.done && "bg-primary/10")}>
+    <li
+      className={cn(
+        rowGrid,
+        "rounded-card px-2 py-1.5 transition-colors",
+        set.done && "bg-primary/10",
+      )}
+    >
       <span
         aria-hidden="true"
         className={cn(
-          "flex size-8 items-center justify-center rounded-full text-sm font-medium tabular-nums",
+          "flex size-8 items-center justify-center rounded-full text-sm font-medium tabular-nums transition-colors",
           set.done
             ? "bg-primary text-on-primary"
             : label.warmup
@@ -146,7 +155,8 @@ function SetRow({
       )}
       <label
         className={cn(
-          "flex size-11 cursor-pointer items-center justify-center rounded-card border",
+          "flex size-11 cursor-pointer items-center justify-center rounded-card border transition-colors",
+          set.done && ticked && "animate-check-pop",
           "has-[:focus-visible]:outline-accent has-[:focus-visible]:outline-2",
           set.done ? "bg-primary border-primary text-on-primary" : "bg-inset border-border-strong",
         )}
@@ -156,9 +166,18 @@ function SetRow({
           className="sr-only"
           checked={set.done}
           aria-label={`${exerciseName}, ${label.name} erledigt`}
-          onChange={(e) => onChange({ ...set, done: e.target.checked })}
+          onChange={(e) => {
+            setTicked(true);
+            onChange({ ...set, done: e.target.checked });
+          }}
         />
-        {set.done && <Check aria-hidden="true" className="size-5" strokeWidth={3} />}
+        {set.done && (
+          <Check
+            aria-hidden="true"
+            className={cn("size-5", ticked && "check-drawn")}
+            strokeWidth={3}
+          />
+        )}
       </label>
       {(weightError || amountError) && (
         <p className="text-danger col-span-5 text-sm">
@@ -210,6 +229,8 @@ interface ExerciseCardProps {
   draft: DraftExercise;
   errors: Record<string, string>;
   open: boolean;
+  /** Klappt gerade von selbst zu, weil der letzte Satz abgehakt wurde. */
+  justFinished?: boolean;
   onToggleOpen: () => void;
   onChange: (draft: DraftExercise) => void;
   /** Nur bei spontanen Übungen: statt Auslassen ganz entfernen. */
@@ -223,6 +244,7 @@ export function ExerciseCard({
   draft,
   errors,
   open,
+  justFinished,
   onToggleOpen,
   onChange,
   onRemove,
@@ -262,7 +284,7 @@ export function ExerciseCard({
           <span
             aria-hidden="true"
             className={cn(
-              "flex size-8 shrink-0 items-center justify-center rounded-full text-sm font-medium tabular-nums",
+              "flex size-8 shrink-0 items-center justify-center rounded-full text-sm font-medium tabular-nums transition-colors",
               complete && !draft.skipped ? "bg-primary text-on-primary" : "bg-inset",
             )}
           >
@@ -312,8 +334,8 @@ export function ExerciseCard({
         </div>
       )}
 
-      {expanded && (
-        <div id={bodyId} className="flex flex-col gap-3 px-3 pb-3">
+      <Collapse open={expanded} id={bodyId} linger={justFinished}>
+        <div className="flex flex-col gap-3 px-3 pb-3">
           {(exercise.restSeconds !== null || exercise.previous || exercise.planNotes) && (
             <div className="text-muted flex flex-col gap-1 text-sm">
               {exercise.restSeconds !== null && (
@@ -439,7 +461,7 @@ export function ExerciseCard({
             )}
           </div>
         </div>
-      )}
+      </Collapse>
     </section>
   );
 }

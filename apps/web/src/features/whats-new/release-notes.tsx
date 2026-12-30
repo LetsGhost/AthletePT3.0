@@ -8,6 +8,7 @@ import {
   Bell,
   CalendarCheck,
   CalendarDays,
+  Check,
   Globe,
   Hand,
   History,
@@ -17,6 +18,7 @@ import {
   Plus,
   Replace,
   Shuffle,
+  Sparkles,
   Swords,
   Timer,
   Trash2,
@@ -106,6 +108,75 @@ function protocolPreview(name: string) {
 }
 
 export const releaseNotes: WhatsNewRelease[] = [
+  {
+    id: "3.7",
+    version: "3.7",
+    date: "2026-12-30",
+    items: [
+      {
+        title: "Alles bewegt sich weicher",
+        text: "Tabs gleiten, Seiten und Dialoge kommen sanft ins Bild, statt zu springen. So behältst du leichter den Überblick, was sich gerade geändert hat.",
+        icon: Sparkles,
+      },
+      {
+        title: "Training fühlt sich runder an",
+        text: "Haken zeichnen sich beim Abhaken, Übungen klappen weich auf und zu. Nach dem Abschließen zählen Dauer und Volumen für dich hoch.",
+        icon: Check,
+        roles: ["athlete"],
+        preview: (
+          <PreviewStack>
+            <PreviewRow variant="highlight">
+              <PreviewNumber>1</PreviewNumber>
+              <PreviewText grow>80 kg × 8</PreviewText>
+              <PreviewCheck />
+            </PreviewRow>
+            <PreviewProgress value={0.6} />
+            <PreviewGrid columns={2}>
+              <PreviewCard>
+                <PreviewText size="sm" muted>
+                  Dauer
+                </PreviewText>
+                <PreviewText size="xl">52 min</PreviewText>
+              </PreviewCard>
+              <PreviewCard>
+                <PreviewText size="sm" muted>
+                  Volumen
+                </PreviewText>
+                <PreviewText size="xl">3.372 kg</PreviewText>
+              </PreviewCard>
+            </PreviewGrid>
+          </PreviewStack>
+        ),
+      },
+      {
+        title: "Alle Neuerungen zum Nachlesen",
+        text: "In den Einstellungen findest du unter „Was ist neu“ jetzt jede Version, auch die vergangenen. So entdeckst du Funktionen, die du verpasst hast.",
+        icon: Sparkles,
+        preview: (
+          <PreviewStack>
+            <PreviewRow variant="highlight">
+              <PreviewText grow>Version 3.7</PreviewText>
+              <PreviewText size="sm" tone="accent">
+                Neu
+              </PreviewText>
+            </PreviewRow>
+            <PreviewRow variant="box">
+              <PreviewText grow>Version 3.6</PreviewText>
+              <PreviewText size="sm" muted>
+                25.12.
+              </PreviewText>
+            </PreviewRow>
+            <PreviewRow variant="box">
+              <PreviewText grow>Version 3.5</PreviewText>
+              <PreviewText size="sm" muted>
+                05.11.
+              </PreviewText>
+            </PreviewRow>
+          </PreviewStack>
+        ),
+      },
+    ],
+  },
   {
     id: "3.6",
     version: "3.6",

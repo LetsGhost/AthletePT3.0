@@ -3,6 +3,7 @@ import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { DialogSlot } from "@/components/ui/dialog-slot";
 import { QueryState, SkeletonList } from "@/components/ui/query-state";
 import { toast } from "@/components/ui/toast-store";
 import { errorMessage } from "@/lib/http";
@@ -54,18 +55,20 @@ export function MyApiKeys() {
                 </li>
               ))}
             </ul>
-            {revoking && (
-              <ConfirmDialog
-                open
-                onOpenChange={(open) => !open && setRevoking(null)}
-                title={`„${revoking.name}“ zurückziehen?`}
-                description="Die App verliert sofort den Zugriff. Für einen neuen Zugang wende dich an den Sysadmin."
-                confirmLabel="Zurückziehen"
-                destructive
-                loading={revoke.isPending}
-                onConfirm={() => void handleRevoke(revoking)}
-              />
-            )}
+            <DialogSlot item={revoking}>
+              {(apiKey, open) => (
+                <ConfirmDialog
+                  open={open}
+                  onOpenChange={(next) => !next && setRevoking(null)}
+                  title={`„${apiKey.name}“ zurückziehen?`}
+                  description="Die App verliert sofort den Zugriff. Für einen neuen Zugang wende dich an den Sysadmin."
+                  confirmLabel="Zurückziehen"
+                  destructive
+                  loading={revoke.isPending}
+                  onConfirm={() => void handleRevoke(apiKey)}
+                />
+              )}
+            </DialogSlot>
           </>
         )
       }

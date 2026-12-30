@@ -2,6 +2,9 @@ import { Tabs as RadixTabs } from "radix-ui";
 import type { ReactNode } from "react";
 
 import { cn } from "@/lib/cn";
+import { useSlidingMarker } from "@/lib/use-sliding-marker";
+
+import { SlidePanel } from "./slide-panel";
 
 interface TabsProps<T extends string> {
   label: string;
@@ -22,24 +25,32 @@ export function Tabs<T extends string>({
   children,
   className,
 }: TabsProps<T>) {
+  const markerRef = useSlidingMarker<HTMLSpanElement>(value);
   return (
     <RadixTabs.Root
       value={value}
       onValueChange={(next) => onChange(next as T)}
       className={cn("flex flex-col gap-4", className)}
     >
-      <RadixTabs.List aria-label={label} className="bg-surface flex gap-1 rounded-card p-1">
+      <RadixTabs.List aria-label={label} className="bg-surface isolate flex gap-1 rounded-card p-1">
         {tabs.map((tab) => (
           <RadixTabs.Trigger
             key={tab.value}
             value={tab.value}
-            className="text-muted hover:text-text data-[state=active]:bg-bg data-[state=active]:text-text min-h-11 flex-1 rounded-lg px-3 py-2 text-sm data-[state=active]:font-medium"
+            className="text-muted hover:text-text data-[state=active]:text-text relative min-h-11 flex-1 rounded-lg px-3 py-2 text-sm transition-colors data-[state=active]:font-medium"
           >
+            {tab.value === value && (
+              <span
+                ref={markerRef}
+                aria-hidden="true"
+                className="bg-bg absolute inset-0 -z-10 rounded-lg"
+              />
+            )}
             {tab.label}
           </RadixTabs.Trigger>
         ))}
       </RadixTabs.List>
-      {children}
+      <SlidePanel order={tabs.findIndex((tab) => tab.value === value)}>{children}</SlidePanel>
     </RadixTabs.Root>
   );
 }

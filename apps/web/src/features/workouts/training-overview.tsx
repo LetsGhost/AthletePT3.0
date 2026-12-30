@@ -11,6 +11,7 @@ import { useState } from "react";
 import { Link, useNavigate } from "react-router";
 
 import { Button } from "@/components/ui/button";
+import { Collapse } from "@/components/ui/collapse";
 import { Dialog } from "@/components/ui/dialog";
 import { TextareaField } from "@/components/ui/textarea-field";
 import { toast } from "@/components/ui/toast-store";
@@ -406,8 +407,8 @@ export function TrainingDayCard({
         </span>
       </button>
 
-      {open && (
-        <div id={panelId} className="flex flex-col gap-2.5 px-3.5 pb-3.5">
+      <Collapse open={open} id={panelId}>
+        <div className="flex flex-col gap-2.5 px-3.5 pb-3.5">
           <ExerciseList day={day} />
           {running ? (
             running.dayId === day.id ? (
@@ -445,7 +446,7 @@ export function TrainingDayCard({
             </Button>
           </div>
         </div>
-      )}
+      </Collapse>
       <QuickSkipDialog day={skipping} onClose={() => setSkipping(null)} />
     </article>
   );
