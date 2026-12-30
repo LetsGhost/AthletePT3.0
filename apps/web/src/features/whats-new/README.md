@@ -18,6 +18,8 @@ Seite pro Neuerung (Vorschaubild, Titel, kurzer Text).
   Releases verpasst hat, sieht nur das letzte.
 - Wieder aufrufen: Kontomenü → **„Was ist neu?“**. Auf der Athleten-Übersicht gibt es
   zusätzlich 30 Tage lang den Chip **„Neu in Version …“**.
+- **Alle Versionen** (auch vergangene) stehen unter Einstellungen → **„Was ist neu“**, gefiltert
+  nach Rolle und Berechtigungen. Alte Releases deshalb nicht aus `release-notes.tsx` löschen.
 
 ## Dateien
 
@@ -27,6 +29,7 @@ Seite pro Neuerung (Vorschaubild, Titel, kurzer Text).
 | `preview-kit.tsx`       | Bausteine für die Vorschaubilder                           |
 | `types.ts`              | Aufbau eines Releases / einer Neuerung                     |
 | `whats-new-dialog.tsx`  | Der Dialog, die Logik „wann öffnen“ und der Übersicht-Chip |
+| `whats-new-archive.tsx` | Liste aller Versionen in den Einstellungen                  |
 | `store.ts`              | „Gesehen“ speichern, manuelles Öffnen                      |
 | `whats-new.test.tsx`    | Tests, prüft auch die Inhalte in `release-notes.tsx`       |
 

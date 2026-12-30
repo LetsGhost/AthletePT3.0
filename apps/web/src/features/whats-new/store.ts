@@ -9,24 +9,35 @@ import { releaseNotes } from "./release-notes";
 import type { WhatsNewRelease } from "./types";
 
 /**
- * Neuestes Release mit Neuerungen für diese Rolle (Einträge schon nach Rolle und Berechtigungen
- * gefiltert). Ohne `permissions` (andere Rolle, nicht geladen) fehlen Einträge mit Berechtigung.
+ * Alle Releases mit Neuerungen für diese Rolle, neueste zuerst (Einträge schon nach Rolle und
+ * Berechtigungen gefiltert). Ohne `permissions` (andere Rolle, nicht geladen) fehlen Einträge mit
+ * Berechtigung.
  */
+export function releasesFor(
+  role: UserRole,
+  releases: WhatsNewRelease[],
+  permissions: AthletePermissions | null = null,
+): WhatsNewRelease[] {
+  return releases
+    .filter((release) => !release.roles || release.roles.includes(role))
+    .map((release) => ({
+      ...release,
+      items: release.items.filter(
+        (item) =>
+          (!item.roles || item.roles.includes(role)) &&
+          (!item.permissions || item.permissions.every((key) => permissions?.[key] === true)),
+      ),
+    }))
+    .filter((release) => release.items.length > 0);
+}
+
+/** Neuestes Release mit Neuerungen für diese Rolle, siehe `releasesFor`. */
 export function releaseFor(
   role: UserRole,
   releases: WhatsNewRelease[],
   permissions: AthletePermissions | null = null,
 ): WhatsNewRelease | null {
-  for (const release of releases) {
-    if (release.roles && !release.roles.includes(role)) continue;
-    const items = release.items.filter(
-      (item) =>
-        (!item.roles || item.roles.includes(role)) &&
-        (!item.permissions || item.permissions.every((key) => permissions?.[key] === true)),
-    );
-    if (items.length > 0) return { ...release, items };
-  }
-  return null;
+  return releasesFor(role, releases, permissions)[0] ?? null;
 }
 
 /**
@@ -115,20 +126,24 @@ export function openWhatsNew() {
 }
 
 /**
- * Release für den angemeldeten Nutzer. Bei Athleten erst, wenn ihre Berechtigungen geladen sind
- * (`ready`), sonst öffnete sich kurz ein älteres Release ohne die Einträge mit Berechtigung.
- * Schlägt das Laden fehl, gelten keine Berechtigungen.
+ * Alle Releases für den angemeldeten Nutzer, neueste zuerst. Bei Athleten erst, wenn ihre
+ * Berechtigungen geladen sind (`ready`), sonst öffnete sich kurz ein älteres Release ohne die
+ * Einträge mit Berechtigung. Schlägt das Laden fehl, gelten keine Berechtigungen.
  */
-export function useWhatsNewRelease(releases: WhatsNewRelease[] = releaseNotes) {
+export function useWhatsNewReleases(releases: WhatsNewRelease[] = releaseNotes) {
   const role = useSession((state) => state.user?.role);
   const isAthlete = role === "athlete";
   const permissions = useMyPermissions({ enabled: isAthlete });
   const ready = !isAthlete || !permissions.isPending;
-  const release =
-    role && ready
-      ? releaseFor(role, releases, isAthlete ? (permissions.data ?? null) : null)
-      : null;
-  return { release, ready };
+  const visible =
+    role && ready ? releasesFor(role, releases, isAthlete ? (permissions.data ?? null) : null) : [];
+  return { releases: visible, ready };
+}
+
+/** Neuestes Release für den angemeldeten Nutzer, siehe `useWhatsNewReleases`. */
+export function useWhatsNewRelease(releases: WhatsNewRelease[] = releaseNotes) {
+  const { releases: visible, ready } = useWhatsNewReleases(releases);
+  return { release: visible[0] ?? null, ready };
 }
 
 /** Ob es für den Nutzer überhaupt Neuigkeiten gibt (für den Menüeintrag). */

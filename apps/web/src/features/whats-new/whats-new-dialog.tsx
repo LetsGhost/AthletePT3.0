@@ -19,7 +19,7 @@ import {
 import type { WhatsNewRelease } from "./types";
 
 /** Inhalt des Dialogs. Eigene Komponente, damit er beim Öffnen wieder bei Seite 1 beginnt. */
-function Slides({ release, onClose }: { release: WhatsNewRelease; onClose: () => void }) {
+function Slides({ release, archive, onClose }: Omit<WhatsNewDialogProps, "open">) {
   const [index, setIndex] = useState(0);
   const items = release.items;
   const last = items.length - 1;
@@ -106,13 +106,13 @@ function Slides({ release, onClose }: { release: WhatsNewRelease; onClose: () =>
           className="h-12 flex-1"
           onClick={() => (index === 0 ? onClose() : go(index - 1))}
         >
-          {index === 0 ? "Später" : "Zurück"}
+          {index > 0 ? "Zurück" : archive ? "Schließen" : "Später"}
         </Button>
         <Button
           className="h-12 flex-[1.4] font-semibold"
           onClick={() => (index < last ? go(index + 1) : onClose())}
         >
-          {index < last ? "Weiter" : "Los geht’s"}
+          {index < last ? "Weiter" : archive ? "Fertig" : "Los geht’s"}
         </Button>
       </div>
     </RadixDialog.Content>
@@ -122,16 +122,18 @@ function Slides({ release, onClose }: { release: WhatsNewRelease; onClose: () =>
 interface WhatsNewDialogProps {
   release: WhatsNewRelease;
   open: boolean;
+  /** Aus der Liste aller Versionen geöffnet: Knöpfe ohne „Später“ und „Los geht’s“. */
+  archive?: boolean;
   onClose: () => void;
 }
 
 /** Karussell mit einer Seite je Neuerung. */
-export function WhatsNewDialog({ release, open, onClose }: WhatsNewDialogProps) {
+export function WhatsNewDialog({ release, open, archive, onClose }: WhatsNewDialogProps) {
   return (
     <RadixDialog.Root open={open} onOpenChange={(next) => !next && onClose()}>
       <RadixDialog.Portal>
         <RadixDialog.Overlay className="bg-overlay animate-fade-in fixed inset-0 z-40 grid place-items-center overflow-y-auto p-4 backdrop-blur-sm">
-          <Slides release={release} onClose={onClose} />
+          <Slides release={release} archive={archive} onClose={onClose} />
         </RadixDialog.Overlay>
       </RadixDialog.Portal>
     </RadixDialog.Root>
