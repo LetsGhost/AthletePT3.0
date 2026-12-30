@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { QueryState, SkeletonList } from "@/components/ui/query-state";
 import { SegmentedControl } from "@/components/ui/segmented-control";
+import { SlidePanel } from "@/components/ui/slide-panel";
 import { useAthletes } from "@/features/athletes/api";
 import { useCoachChallenges, useTeamDuels } from "@/features/challenges/api";
 import { ChallengeBar, ChallengeIcon, KindBadge } from "@/features/challenges/challenge-visuals";
@@ -259,17 +260,19 @@ export default function CoachChallengesPage() {
                     <span>Zeitraum</span>
                     <span>Stand</span>
                   </div>
-                  {visible.length === 0 ? (
-                    <p className="text-muted p-7 text-center text-sm">Hier ist gerade nichts.</p>
-                  ) : (
-                    <ul className="divide-border divide-y">
-                      {visible.map((challenge) => (
-                        <li key={challenge.id}>
-                          <ChallengeRow challenge={challenge} />
-                        </li>
-                      ))}
-                    </ul>
-                  )}
+                  <SlidePanel order={tabs.findIndex((t) => t.value === tab)}>
+                    {visible.length === 0 ? (
+                      <p className="text-muted p-7 text-center text-sm">Hier ist gerade nichts.</p>
+                    ) : (
+                      <ul className="divide-border divide-y">
+                        {visible.map((challenge) => (
+                          <li key={challenge.id}>
+                            <ChallengeRow challenge={challenge} />
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </SlidePanel>
                 </div>
               </section>
             </div>

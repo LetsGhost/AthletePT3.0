@@ -32,9 +32,11 @@ export type ExerciseDetails = Pick<
 
 /** Nur lesen, z. B. globale Übungen für Coaches oder Übungen im Plan für Athleten. */
 export function ExerciseDetailsDialog({
+  open,
   exercise,
   onOpenChange,
 }: {
+  open: boolean;
   exercise: ExerciseDetails;
   onOpenChange: (open: boolean) => void;
 }) {
@@ -45,7 +47,7 @@ export function ExerciseDetailsDialog({
   } as const;
   return (
     <Dialog
-      open
+      open={open}
       onOpenChange={onOpenChange}
       title={exercise.name}
       description={exercise.scope ? origin[exercise.scope] : undefined}

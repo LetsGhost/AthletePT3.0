@@ -1,6 +1,7 @@
 import { useRef, type KeyboardEvent, type ReactNode } from "react";
 
 import { cn } from "@/lib/cn";
+import { useSlidingMarker } from "@/lib/use-sliding-marker";
 
 interface SegmentedControlProps<T extends string> {
   label: string;
@@ -21,6 +22,7 @@ export function SegmentedControl<T extends string>({
   onChange,
   className,
 }: SegmentedControlProps<T>) {
+  const markerRef = useSlidingMarker<HTMLSpanElement>(value);
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
 
   const onKeyDown = (event: KeyboardEvent, index: number) => {
@@ -36,7 +38,7 @@ export function SegmentedControl<T extends string>({
     <div
       role="radiogroup"
       aria-label={label}
-      className={cn("bg-surface flex gap-1 rounded-card p-1", className)}
+      className={cn("bg-surface isolate flex gap-1 rounded-card p-1", className)}
     >
       {options.map((option, index) => (
         <button
@@ -51,10 +53,17 @@ export function SegmentedControl<T extends string>({
           onClick={() => onChange(option.value)}
           onKeyDown={(event) => onKeyDown(event, index)}
           className={cn(
-            "min-h-10 flex-1 rounded-lg px-3 py-2 text-sm whitespace-nowrap sm:flex-none",
-            value === option.value ? "bg-bg font-medium" : "text-muted hover:text-text",
+            "relative min-h-10 flex-1 rounded-lg px-3 py-2 text-sm whitespace-nowrap transition-colors sm:flex-none",
+            value === option.value ? "font-medium" : "text-muted hover:text-text",
           )}
         >
+          {value === option.value && (
+            <span
+              ref={markerRef}
+              aria-hidden="true"
+              className="bg-bg absolute inset-0 -z-10 rounded-lg"
+            />
+          )}
           {option.label}
         </button>
       ))}

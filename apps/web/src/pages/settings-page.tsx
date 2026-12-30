@@ -14,7 +14,8 @@ import { DeleteAccountForm } from "@/features/settings/delete-account-form";
 import { RestTimerSettings } from "@/features/settings/rest-timer-settings";
 import { RowIcon, RowText, rowClasses, SettingsGroup } from "@/features/settings/settings-parts";
 import { ThemePicker } from "@/features/settings/theme-picker";
-import { openWhatsNew, useHasWhatsNew } from "@/features/whats-new/store";
+import { useHasWhatsNew } from "@/features/whats-new/store";
+import { WhatsNewArchive } from "@/features/whats-new/whats-new-archive";
 import { cn } from "@/lib/cn";
 import { initials } from "@/lib/format";
 
@@ -41,7 +42,7 @@ function ConnectedAppsRow({ onOpen }: { onOpen: () => void }) {
 export default function SettingsPage() {
   const user = useSession((state) => state.user);
   const hasWhatsNew = useHasWhatsNew();
-  const [dialog, setDialog] = useState<"password" | "apps" | "delete" | null>(null);
+  const [dialog, setDialog] = useState<"password" | "apps" | "delete" | "whats-new" | null>(null);
   const handleLogout = useLogout();
   if (!user) return null;
 
@@ -110,7 +111,7 @@ export default function SettingsPage() {
 
         {hasWhatsNew && (
           <SettingsGroup title="Über">
-            <button type="button" onClick={openWhatsNew} className={linkRowClasses}>
+            <button type="button" onClick={() => setDialog("whats-new")} className={linkRowClasses}>
               <RowText title="Was ist neu" />
               <span className="bg-accent text-bg rounded px-1.5 text-[10px] font-bold">NEU</span>
               <ChevronRight aria-hidden="true" className="text-muted size-4" />
@@ -137,6 +138,7 @@ export default function SettingsPage() {
       <Dialog open={dialog === "delete"} onOpenChange={closeDialog} title="Konto löschen">
         <DeleteAccountForm />
       </Dialog>
+      <WhatsNewArchive open={dialog === "whats-new"} onClose={() => setDialog(null)} />
     </>
   );
 }

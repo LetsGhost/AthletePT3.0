@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { QueryState, SkeletonList } from "@/components/ui/query-state";
 import { SegmentedControl } from "@/components/ui/segmented-control";
+import { SlidePanel } from "@/components/ui/slide-panel";
 import { toast } from "@/components/ui/toast-store";
 import { useDeclineDuel, useDiscoverChallenges, useMyChallenges } from "@/features/challenges/api";
 import { ChallengeCard } from "@/features/challenges/challenge-card";
@@ -154,19 +155,21 @@ export default function AthleteChallengesPage() {
                   };
                 })}
               />
-              {visible.length === 0 ? (
-                <p className="border-border text-muted rounded-tile border-2 border-dashed p-6 text-center text-sm">
-                  {current.empty}
-                </p>
-              ) : (
-                <ul className="flex flex-col gap-3">
-                  {visible.map((challenge) => (
-                    <li key={challenge.id}>
-                      <ChallengeCard challenge={challenge} />
-                    </li>
-                  ))}
-                </ul>
-              )}
+              <SlidePanel order={tabs.indexOf(current)}>
+                {visible.length === 0 ? (
+                  <p className="border-border text-muted rounded-tile border-2 border-dashed p-6 text-center text-sm">
+                    {current.empty}
+                  </p>
+                ) : (
+                  <ul className="flex flex-col gap-3">
+                    {visible.map((challenge) => (
+                      <li key={challenge.id}>
+                        <ChallengeCard challenge={challenge} />
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </SlidePanel>
             </div>
           );
         }}

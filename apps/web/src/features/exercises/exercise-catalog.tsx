@@ -23,10 +23,12 @@ import { PageHeader } from "@/components/layout/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { DialogSlot } from "@/components/ui/dialog-slot";
 import { EmptyState } from "@/components/ui/empty-state";
 import { inputClasses } from "@/components/ui/input-classes";
 import { QueryState, SkeletonList } from "@/components/ui/query-state";
 import { SegmentedControl } from "@/components/ui/segmented-control";
+import { SlidePanel } from "@/components/ui/slide-panel";
 import { SelectField } from "@/components/ui/select-field";
 import { toast } from "@/components/ui/toast-store";
 import { cn } from "@/lib/cn";
@@ -320,149 +322,159 @@ export function ExerciseCatalog({ mode }: { mode: Mode }) {
       {mode !== "sysadmin" && <ExerciseNotices />}
       {mode !== "athlete" && <ViewSwitch mode={mode} view={view} onChange={setView} />}
 
-      {view === "inbox" && mode === "coach" ? (
-        <CoachInbox />
-      ) : view === "inbox" && mode === "sysadmin" ? (
-        <SysadminInbox />
-      ) : (
-        <>
-          <div className="mb-4 flex flex-col gap-3">
-            <div className="relative">
-              <Search
-                aria-hidden="true"
-                className="text-muted pointer-events-none absolute top-1/2 left-3 size-5 -translate-y-1/2"
-              />
-              <input
-                type="search"
-                aria-label="Übungen suchen"
-                placeholder="Name oder Synonym suchen"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                className={cn(inputClasses, "pl-10")}
-              />
-            </div>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <SelectField
-                label="Muskelgruppe"
-                placeholder="Alle Muskelgruppen"
-                options={muscleOptions}
-                value={muscle}
-                onChange={(event) => setMuscle(event.target.value as MuscleGroup | "")}
-              />
-              <SelectField
-                label="Equipment"
-                placeholder="Jedes Equipment"
-                options={equipmentTypes.map((value) => ({ value, label: equipmentLabels[value] }))}
-                value={equipment}
-                onChange={(event) => setEquipment(event.target.value as Equipment | "")}
-              />
-            </div>
-            <div className="flex flex-col gap-2 sm:flex-row sm:justify-between">
-              {mode === "coach" && !archived ? (
-                <SegmentedControl
-                  label="Herkunft filtern"
-                  options={scopeOptions}
-                  value={scope}
-                  onChange={setScope}
+      <SlidePanel order={view === "catalog" ? 0 : 1}>
+        {view === "inbox" && mode === "coach" ? (
+          <CoachInbox />
+        ) : view === "inbox" && mode === "sysadmin" ? (
+          <SysadminInbox />
+        ) : (
+          <>
+            <div className="mb-4 flex flex-col gap-3">
+              <div className="relative">
+                <Search
+                  aria-hidden="true"
+                  className="text-muted pointer-events-none absolute top-1/2 left-3 size-5 -translate-y-1/2"
                 />
-              ) : (
-                <span />
-              )}
-              <SegmentedControl
-                label="Status filtern"
-                options={statusOptions}
-                value={status}
-                onChange={setStatus}
-              />
+                <input
+                  type="search"
+                  aria-label="Übungen suchen"
+                  placeholder="Name oder Synonym suchen"
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                  className={cn(inputClasses, "pl-10")}
+                />
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <SelectField
+                  label="Muskelgruppe"
+                  placeholder="Alle Muskelgruppen"
+                  options={muscleOptions}
+                  value={muscle}
+                  onChange={(event) => setMuscle(event.target.value as MuscleGroup | "")}
+                />
+                <SelectField
+                  label="Equipment"
+                  placeholder="Jedes Equipment"
+                  options={equipmentTypes.map((value) => ({
+                    value,
+                    label: equipmentLabels[value],
+                  }))}
+                  value={equipment}
+                  onChange={(event) => setEquipment(event.target.value as Equipment | "")}
+                />
+              </div>
+              <div className="flex flex-col gap-2 sm:flex-row sm:justify-between">
+                {mode === "coach" && !archived ? (
+                  <SegmentedControl
+                    label="Herkunft filtern"
+                    options={scopeOptions}
+                    value={scope}
+                    onChange={setScope}
+                  />
+                ) : (
+                  <span />
+                )}
+                <SegmentedControl
+                  label="Status filtern"
+                  options={statusOptions}
+                  value={status}
+                  onChange={setStatus}
+                />
+              </div>
             </div>
-          </div>
 
-          <QueryState query={catalog} loading={<SkeletonList rows={5} />}>
-            {(data) => {
-              const items = data.pages.flatMap((page) => page.items);
-              const total = data.pages[0]?.total ?? 0;
-              if (total === 0) {
+            <QueryState query={catalog} loading={<SkeletonList rows={5} />}>
+              {(data) => {
+                const items = data.pages.flatMap((page) => page.items);
+                const total = data.pages[0]?.total ?? 0;
+                if (total === 0) {
+                  return (
+                    <Card>
+                      {filtered ? (
+                        <EmptyState
+                          icon={Search}
+                          title="Keine Übungen gefunden"
+                          description="Versuche einen anderen Suchbegriff oder weniger Filter."
+                          action={
+                            <Button variant="secondary" onClick={resetFilters}>
+                              Filter zurücksetzen
+                            </Button>
+                          }
+                        />
+                      ) : (
+                        <EmptyState
+                          icon={Dumbbell}
+                          title={
+                            archived
+                              ? "Keine archivierten Übungen"
+                              : effectiveScope === "own"
+                                ? "Noch keine eigenen Übungen"
+                                : "Noch keine Übungen"
+                          }
+                          description={
+                            archived
+                              ? undefined
+                              : "Lege eine Übung an. Sie steht danach in der Übungsauswahl der Pläne bereit."
+                          }
+                        />
+                      )}
+                    </Card>
+                  );
+                }
                 return (
-                  <Card>
-                    {filtered ? (
-                      <EmptyState
-                        icon={Search}
-                        title="Keine Übungen gefunden"
-                        description="Versuche einen anderen Suchbegriff oder weniger Filter."
-                        action={
-                          <Button variant="secondary" onClick={resetFilters}>
-                            Filter zurücksetzen
-                          </Button>
-                        }
-                      />
-                    ) : (
-                      <EmptyState
-                        icon={Dumbbell}
-                        title={
-                          archived
-                            ? "Keine archivierten Übungen"
-                            : effectiveScope === "own"
-                              ? "Noch keine eigenen Übungen"
-                              : "Noch keine Übungen"
-                        }
-                        description={
-                          archived
-                            ? undefined
-                            : "Lege eine Übung an. Sie steht danach in der Übungsauswahl der Pläne bereit."
-                        }
-                      />
+                  <div className="flex flex-col gap-3">
+                    <p className="text-muted text-sm" aria-live="polite">
+                      {total === 1 ? "1 Übung" : `${total} Übungen`}
+                    </p>
+                    <ul className="flex flex-col gap-2" aria-label="Übungen">
+                      {items.map((exercise) => (
+                        <ExerciseRow
+                          key={exercise.id}
+                          exercise={exercise}
+                          mode={mode}
+                          onEdit={() => setEditing(exercise)}
+                          onShow={() => setShowing(exercise)}
+                        />
+                      ))}
+                    </ul>
+                    {catalog.hasNextPage && (
+                      <Button
+                        variant="secondary"
+                        className="self-center"
+                        loading={catalog.isFetchingNextPage}
+                        onClick={() => void catalog.fetchNextPage()}
+                      >
+                        Mehr laden ({items.length} von {total})
+                      </Button>
                     )}
-                  </Card>
+                  </div>
                 );
-              }
-              return (
-                <div className="flex flex-col gap-3">
-                  <p className="text-muted text-sm" aria-live="polite">
-                    {total === 1 ? "1 Übung" : `${total} Übungen`}
-                  </p>
-                  <ul className="flex flex-col gap-2" aria-label="Übungen">
-                    {items.map((exercise) => (
-                      <ExerciseRow
-                        key={exercise.id}
-                        exercise={exercise}
-                        mode={mode}
-                        onEdit={() => setEditing(exercise)}
-                        onShow={() => setShowing(exercise)}
-                      />
-                    ))}
-                  </ul>
-                  {catalog.hasNextPage && (
-                    <Button
-                      variant="secondary"
-                      className="self-center"
-                      loading={catalog.isFetchingNextPage}
-                      onClick={() => void catalog.fetchNextPage()}
-                    >
-                      Mehr laden ({items.length} von {total})
-                    </Button>
-                  )}
-                </div>
-              );
-            }}
-          </QueryState>
-        </>
-      )}
+              }}
+            </QueryState>
+          </>
+        )}
+      </SlidePanel>
 
-      {editing && (
-        <ExerciseFormDialog
-          key={editing === "new" ? "new" : editing.id}
-          open
-          onOpenChange={(open) => !open && setEditing(null)}
-          exercise={editing === "new" ? undefined : editing}
-          catalog={formCatalog[mode]}
-        />
-      )}
-      {showing && (
-        <ExerciseDetailsDialog
-          exercise={showing}
-          onOpenChange={(open) => !open && setShowing(null)}
-        />
-      )}
+      <DialogSlot item={editing}>
+        {(exercise, open) => (
+          <ExerciseFormDialog
+            key={exercise === "new" ? "new" : exercise.id}
+            open={open}
+            onOpenChange={(next) => !next && setEditing(null)}
+            exercise={exercise === "new" ? undefined : exercise}
+            catalog={formCatalog[mode]}
+          />
+        )}
+      </DialogSlot>
+      <DialogSlot item={showing}>
+        {(exercise, open) => (
+          <ExerciseDetailsDialog
+            open={open}
+            exercise={exercise}
+            onOpenChange={(next) => !next && setShowing(null)}
+          />
+        )}
+      </DialogSlot>
     </>
   );
 }

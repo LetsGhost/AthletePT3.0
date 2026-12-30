@@ -8,6 +8,7 @@ import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Dialog } from "@/components/ui/dialog";
+import { DialogSlot } from "@/components/ui/dialog-slot";
 import { QueryState, SkeletonList } from "@/components/ui/query-state";
 import { toast } from "@/components/ui/toast-store";
 import { ViaApp } from "@/features/api-keys/via-app";
@@ -74,25 +75,23 @@ function Versions({ plan }: { plan: Plan }) {
           }
         </QueryState>
       </div>
-      {revision !== null && (
-        <Dialog
-          open
-          onOpenChange={(open) => !open && setRevision(null)}
-          title="Frühere Version"
-          description={
-            version.data ? `Gültig bis ${formatDateTime(version.data.replacedAt)}` : undefined
-          }
-        >
-          <QueryState query={version} loading={<SkeletonList rows={3} />}>
-            {(data) => (
-              <>
-                <p className="mb-3 font-medium">{data.name}</p>
-                <PlanView content={data} />
-              </>
-            )}
-          </QueryState>
-        </Dialog>
-      )}
+      <Dialog
+        open={revision !== null}
+        onOpenChange={(open) => !open && setRevision(null)}
+        title="Frühere Version"
+        description={
+          version.data ? `Gültig bis ${formatDateTime(version.data.replacedAt)}` : undefined
+        }
+      >
+        <QueryState query={version} loading={<SkeletonList rows={3} />}>
+          {(data) => (
+            <>
+              <p className="mb-3 font-medium">{data.name}</p>
+              <PlanView content={data} />
+            </>
+          )}
+        </QueryState>
+      </Dialog>
     </section>
   );
 }
@@ -283,17 +282,25 @@ export function PlanDetail({ plan, athleteName }: { plan: Plan; athleteName: str
           navigate(plansHomePath(viewer, plan.athleteId), { replace: true });
         }, "Entwurf gelöscht.")}
       />
-      {confirm === "duplicate" && (
-        <DuplicatePlanDialog
-          open
-          onOpenChange={(open) => !open && setConfirm(null)}
-          source={plan}
-          athleteId={plan.athleteId}
-        />
-      )}
-      {confirm === "template" && (
-        <NewTemplateDialog open onOpenChange={(open) => !open && setConfirm(null)} source={plan} />
-      )}
+      <DialogSlot item={confirm === "duplicate"}>
+        {(_, open) => (
+          <DuplicatePlanDialog
+            open={open}
+            onOpenChange={(next) => !next && setConfirm(null)}
+            source={plan}
+            athleteId={plan.athleteId}
+          />
+        )}
+      </DialogSlot>
+      <DialogSlot item={confirm === "template"}>
+        {(_, open) => (
+          <NewTemplateDialog
+            open={open}
+            onOpenChange={(next) => !next && setConfirm(null)}
+            source={plan}
+          />
+        )}
+      </DialogSlot>
     </>
   );
 }

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef, type Ref } from "react";
 import { NavLink, Outlet, useLocation, useMatches } from "react-router";
 
 import { navigation, type NavItem, type RouteHandle } from "@/app/navigation";
@@ -6,8 +6,10 @@ import { useSession } from "@/features/auth/session";
 import { NotificationBell } from "@/features/notifications/notification-bell";
 import { WhatsNew } from "@/features/whats-new/whats-new-dialog";
 import { cn } from "@/lib/cn";
+import { animate } from "@/lib/motion";
 import { useKeepFieldVisible } from "@/lib/use-keep-field-visible";
 import { useKeyboardOpen } from "@/lib/use-keyboard-open";
+import { useSlidingMarker } from "@/lib/use-sliding-marker";
 
 import { AccountMenu } from "./account-menu";
 import { Logo } from "./logo";
@@ -35,7 +37,7 @@ function SidebarLink({ item }: { item: NavItem }) {
   );
 }
 
-function TabLink({ item }: { item: NavItem }) {
+function TabLink({ item, markerRef }: { item: NavItem; markerRef: Ref<HTMLSpanElement> }) {
   const Icon = item.icon;
   return (
     <NavLink
@@ -43,19 +45,54 @@ function TabLink({ item }: { item: NavItem }) {
       end={item.end}
       className={({ isActive }) =>
         cn(
-          "flex min-w-16 flex-1 flex-col items-center gap-1 rounded-card px-2 py-2 text-xs",
-          isActive ? "bg-bg text-text" : "text-muted",
+          "relative flex min-w-16 flex-1 flex-col items-center gap-1 rounded-card px-2 py-2 text-xs transition-colors",
+          isActive ? "text-text" : "text-muted",
         )
       }
     >
       {({ isActive }) => (
         <>
+          {isActive && (
+            <span
+              ref={markerRef}
+              aria-hidden="true"
+              className="bg-bg absolute inset-0 -z-10 rounded-card"
+            />
+          )}
           <Icon aria-hidden="true" className={cn("size-6", isActive && "text-accent")} />
           {item.label}
         </>
       )}
     </NavLink>
   );
+}
+
+const pathDepth = (path: string) => path.split("/").filter(Boolean).length;
+
+/**
+ * Blendet eine neue Seite ein: Unterseiten von rechts, zurück von links, sonst von unten. Läuft
+ * dort eine Pause, nur überblenden, denn ein `transform` würde den fixierten Timer verschieben.
+ */
+function usePageTransition(pathname: string) {
+  const mainRef = useRef<HTMLElement>(null);
+  const previousPath = useRef(pathname);
+
+  useLayoutEffect(() => {
+    if (previousPath.current === pathname) return;
+    const step = Math.sign(pathDepth(pathname) - pathDepth(previousPath.current));
+    previousPath.current = pathname;
+    const main = mainRef.current;
+    if (main?.querySelector('[role="timer"]')) {
+      animate(main, [{ opacity: 0 }, {}]);
+    } else {
+      animate(main, [
+        { opacity: 0, transform: step === 0 ? "translateY(8px)" : `translateX(${step * 20}px)` },
+        {},
+      ]);
+    }
+  }, [pathname]);
+
+  return mainRef;
 }
 
 /**
@@ -66,8 +103,9 @@ function TabLink({ item }: { item: NavItem }) {
 export function AppShell() {
   const role = useSession((state) => state.user?.role);
   const items = role ? navigation[role] : [];
-  const mainRef = useRef<HTMLElement>(null);
   const { pathname } = useLocation();
+  const mainRef = usePageTransition(pathname);
+  const markerRef = useSlidingMarker<HTMLSpanElement>(pathname);
   const wide = useMatches().some((match) => (match.handle as RouteHandle | undefined)?.wide);
   useKeepFieldVisible(useKeyboardOpen());
   const previousPath = useRef(pathname);
@@ -80,7 +118,7 @@ export function AppShell() {
     previousPath.current = pathname;
     window.scrollTo({ top: 0 });
     mainRef.current?.focus({ preventScroll: true });
-  }, [pathname]);
+  }, [pathname, mainRef]);
 
   return (
     <div className="min-h-dvh lg:flex">
@@ -102,7 +140,7 @@ export function AppShell() {
         <AccountMenu showName />
       </aside>
 
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="flex min-w-0 flex-1 flex-col overflow-x-clip">
         <header className="bg-bg/90 sticky top-0 z-30 flex h-16 items-center justify-between px-4 backdrop-blur lg:hidden">
           <Logo />
           <div className="flex items-center gap-1">
@@ -133,7 +171,7 @@ export function AppShell() {
           className="bg-surface/90 fixed inset-x-0 bottom-0 z-30 flex gap-1 px-2 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur in-data-keyboard-open:hidden lg:hidden"
         >
           {items.map((item) => (
-            <TabLink key={item.to} item={item} />
+            <TabLink key={item.to} item={item} markerRef={markerRef} />
           ))}
         </nav>
       )}

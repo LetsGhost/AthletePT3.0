@@ -1,7 +1,8 @@
 import type { UseQueryResult } from "@tanstack/react-query";
-import type { ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
 import { errorMessage } from "@/lib/http";
+import { animate } from "@/lib/motion";
 
 import { Alert } from "./alert";
 import { Button } from "./button";
@@ -13,8 +14,27 @@ interface QueryStateProps<T> {
   children: (data: T) => ReactNode;
 }
 
+/**
+ * Blendet Inhalt weich ein, wenn vorher Platzhalter zu sehen waren. `contents`: Der Rahmen darf
+ * das Layout der Seite (Abstände in Flex/Grid) nicht verändern, animiert werden seine Kinder.
+ */
+function LoadedContent({ fadeIn, children }: { fadeIn: boolean; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [fade] = useState(fadeIn);
+  useLayoutEffect(() => {
+    if (!fade) return;
+    for (const child of ref.current?.children ?? []) animate(child, [{ opacity: 0 }, {}]);
+  }, [fade]);
+  return (
+    <div ref={ref} className="contents">
+      {children}
+    </div>
+  );
+}
+
 /** Einheitliche Lade- und Fehlerzustände für Abfragen, inklusive „Erneut versuchen“. */
 export function QueryState<T>({ query, loading, children }: QueryStateProps<T>) {
+  const [startedPending] = useState(query.isPending);
   if (query.isPending) {
     return (
       <div aria-busy="true" aria-live="polite">
@@ -39,7 +59,7 @@ export function QueryState<T>({ query, loading, children }: QueryStateProps<T>) 
       </Alert>
     );
   }
-  return <>{children(query.data)}</>;
+  return <LoadedContent fadeIn={startedPending}>{children(query.data)}</LoadedContent>;
 }
 
 /** Graue Platzhalter-Zeilen mit Schimmer. */

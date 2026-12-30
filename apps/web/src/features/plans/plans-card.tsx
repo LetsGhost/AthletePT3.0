@@ -6,6 +6,7 @@ import { Link } from "react-router";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
+import { DialogSlot } from "@/components/ui/dialog-slot";
 import { EmptyState } from "@/components/ui/empty-state";
 import { QueryState, SkeletonList } from "@/components/ui/query-state";
 import { viaAppText } from "@/features/api-keys/labels";
@@ -124,7 +125,11 @@ export function PlansCard({ athleteId, athleteName }: { athleteId: string; athle
           }
         </QueryState>
       </CardBody>
-      {creating && <NewPlanDialog athleteId={athleteId} open onOpenChange={setCreating} />}
+      <DialogSlot item={creating}>
+        {(_, open) => (
+          <NewPlanDialog athleteId={athleteId} open={open} onOpenChange={setCreating} />
+        )}
+      </DialogSlot>
     </Card>
   );
 }

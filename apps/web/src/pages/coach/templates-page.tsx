@@ -4,6 +4,7 @@ import { Link } from "react-router";
 
 import { PageHeader } from "@/components/layout/page-header";
 import { Button } from "@/components/ui/button";
+import { DialogSlot } from "@/components/ui/dialog-slot";
 import { EmptyState } from "@/components/ui/empty-state";
 import { QueryState, SkeletonList } from "@/components/ui/query-state";
 import { useTemplates } from "@/features/plans/api";
@@ -65,7 +66,9 @@ export default function TemplatesPage() {
           )
         }
       </QueryState>
-      {creating && <NewTemplateDialog open onOpenChange={setCreating} />}
+      <DialogSlot item={creating}>
+        {(_, open) => <NewTemplateDialog open={open} onOpenChange={setCreating} />}
+      </DialogSlot>
     </>
   );
 }

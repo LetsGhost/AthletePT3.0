@@ -1,6 +1,7 @@
 import { ChevronRight, UserRound } from "lucide-react";
 import { useState } from "react";
 
+import { DialogSlot } from "@/components/ui/dialog-slot";
 import { toast } from "@/components/ui/toast-store";
 import { useChallengeSettings } from "@/features/challenges/api";
 import { NicknameDialog } from "@/features/challenges/nickname-dialog";
@@ -26,17 +27,19 @@ export function ChallengeSettings() {
         <span className="text-muted text-sm">{data?.nickname ?? "Nicht gesetzt"}</span>
         <ChevronRight aria-hidden="true" className="text-muted size-4" />
       </button>
-      {editing && (
-        <NicknameDialog
-          open
-          onOpenChange={setEditing}
-          current={data?.nickname ?? null}
-          onSaved={() => {
-            setEditing(false);
-            toast("Spitzname gespeichert.");
-          }}
-        />
-      )}
+      <DialogSlot item={editing}>
+        {(_, open) => (
+          <NicknameDialog
+            open={open}
+            onOpenChange={setEditing}
+            current={data?.nickname ?? null}
+            onSaved={() => {
+              setEditing(false);
+              toast("Spitzname gespeichert.");
+            }}
+          />
+        )}
+      </DialogSlot>
     </>
   );
 }

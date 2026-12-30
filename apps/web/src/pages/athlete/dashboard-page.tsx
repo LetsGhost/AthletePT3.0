@@ -6,6 +6,7 @@ import { PageHeader } from "@/components/layout/page-header";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
+import { DialogSlot } from "@/components/ui/dialog-slot";
 import { EmptyState } from "@/components/ui/empty-state";
 import { QueryState, SkeletonList } from "@/components/ui/query-state";
 import { useMyPermissions } from "@/features/athletes/api";
@@ -88,13 +89,16 @@ function WeekCard() {
                   logHref={(log) => `/workouts/${log.id}`}
                 />
               )}
-              {editing && userId && (
-                <WeeklyActivitiesDialog
-                  athleteId={userId}
-                  activities={data.activities}
-                  onOpenChange={setEditing}
-                />
-              )}
+              <DialogSlot item={editing && (userId ?? null)}>
+                {(id, open) => (
+                  <WeeklyActivitiesDialog
+                    open={open}
+                    athleteId={id}
+                    activities={data.activities}
+                    onOpenChange={setEditing}
+                  />
+                )}
+              </DialogSlot>
             </div>
           )}
         </QueryState>
