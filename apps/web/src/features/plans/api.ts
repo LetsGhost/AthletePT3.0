@@ -14,6 +14,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { workoutKeys } from "@/features/workouts/api";
 import { api } from "@/lib/api";
+import { TAB_CACHE_MS } from "@/lib/query-cache";
 
 export const planKeys = {
   all: ["plans"] as const,
@@ -142,6 +143,7 @@ export function useDeletePlan(athleteId: string, planId: string) {
 export function useMyPlan() {
   return useQuery({
     queryKey: planKeys.mine(),
+    gcTime: TAB_CACHE_MS,
     queryFn: () => api<MyPlanResponse>("/me/plan"),
   });
 }
@@ -149,6 +151,7 @@ export function useMyPlan() {
 export function useTemplates({ enabled = true }: { enabled?: boolean } = {}) {
   return useQuery({
     queryKey: templateKeys.list(),
+    gcTime: TAB_CACHE_MS,
     queryFn: () => api<PlanTemplateListResponse>("/plan-templates"),
     enabled,
   });

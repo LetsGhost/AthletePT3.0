@@ -8,6 +8,7 @@ import type {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api } from "@/lib/api";
+import { TAB_CACHE_MS } from "@/lib/query-cache";
 
 export const athleteKeys = {
   all: ["athletes"] as const,
@@ -19,6 +20,7 @@ export const athleteKeys = {
 export function useAthletes({ enabled = true }: { enabled?: boolean } = {}) {
   return useQuery({
     queryKey: athleteKeys.list(),
+    gcTime: TAB_CACHE_MS,
     queryFn: () => api<AthleteListResponse>("/athletes"),
     enabled,
   });
@@ -28,6 +30,7 @@ export function useAthletes({ enabled = true }: { enabled?: boolean } = {}) {
 export function useMyPermissions({ enabled = true }: { enabled?: boolean } = {}) {
   return useQuery({
     queryKey: athleteKeys.myPermissions(),
+    gcTime: TAB_CACHE_MS,
     queryFn: () => api<AthletePermissions>("/me/permissions"),
     enabled,
   });

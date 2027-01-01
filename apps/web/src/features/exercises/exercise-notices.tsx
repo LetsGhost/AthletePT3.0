@@ -3,6 +3,7 @@ import { X } from "lucide-react";
 
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { Glide } from "@/components/ui/glide";
 import { toast } from "@/components/ui/toast-store";
 import { useSession } from "@/features/auth/session";
 import { errorMessage } from "@/lib/http";
@@ -30,35 +31,38 @@ export function ExerciseNotices({ className }: { className?: string }) {
   const dismiss = useDismissNotice();
   const role = useSession((state) => state.user?.role);
   const items = notices.data?.items ?? [];
-  if (items.length === 0) return null;
 
   return (
-    <ul className={className} aria-label="Hinweise zu Übungen">
-      {items.map((notice) => (
-        <li key={notice.id} className="mb-2">
-          <Alert variant="info">
-            <div className="flex items-start justify-between gap-2">
-              <div>
-                <p>{noticeText(notice, role)}</p>
-                {notice.reason && <p className="text-muted mt-1 text-sm">„{notice.reason}“</p>}
-              </div>
-              <Button
-                variant="ghost"
-                size="sm"
-                aria-label="Hinweis schließen"
-                loading={dismiss.isPending && dismiss.variables === notice.id}
-                onClick={() =>
-                  dismiss.mutate(notice.id, {
-                    onError: (error) => toast(errorMessage(error), "error"),
-                  })
-                }
-              >
-                <X aria-hidden="true" className="size-4" />
-              </Button>
-            </div>
-          </Alert>
-        </li>
-      ))}
-    </ul>
+    <Glide step={items.length}>
+      {items.length > 0 && (
+        <ul className={className} aria-label="Hinweise zu Übungen">
+          {items.map((notice) => (
+            <li key={notice.id} className="mb-2">
+              <Alert variant="info">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <p>{noticeText(notice, role)}</p>
+                    {notice.reason && <p className="text-muted mt-1 text-sm">„{notice.reason}“</p>}
+                  </div>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    aria-label="Hinweis schließen"
+                    loading={dismiss.isPending && dismiss.variables === notice.id}
+                    onClick={() =>
+                      dismiss.mutate(notice.id, {
+                        onError: (error) => toast(errorMessage(error), "error"),
+                      })
+                    }
+                  >
+                    <X aria-hidden="true" className="size-4" />
+                  </Button>
+                </div>
+              </Alert>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Glide>
   );
 }
