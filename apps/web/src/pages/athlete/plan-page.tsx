@@ -33,7 +33,7 @@ export default function AthletePlanPage() {
         actions={plan && <PlanTypeBadge type={plan.type} />}
       />
       <ExerciseNotices />
-      <QueryState query={myPlan} loading={<SkeletonList rows={4} className="h-20" />}>
+      <QueryState query={myPlan} loading={<SkeletonList rows={4} className="h-28" />}>
         {({ plan }) =>
           !plan ? (
             <div className="bg-surface rounded-card">

@@ -14,6 +14,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { notificationKeys } from "@/features/notifications/api";
 import { api } from "@/lib/api";
+import { TAB_CACHE_MS } from "@/lib/query-cache";
 
 /** Unter `workouts`, damit ein abgeschlossenes Training den Stand automatisch neu lädt. */
 export const challengeKeys = {
@@ -30,6 +31,7 @@ const path = (id: string) => encodeURIComponent(id);
 export function useMyChallenges() {
   return useQuery({
     queryKey: challengeKeys.mine(),
+    gcTime: TAB_CACHE_MS,
     queryFn: () => api<ChallengeListResponse>("/me/challenges"),
   });
 }
@@ -60,6 +62,7 @@ export function useSetMyEntry(id: string) {
 export function useCoachChallenges() {
   return useQuery({
     queryKey: challengeKeys.coach(),
+    gcTime: TAB_CACHE_MS,
     queryFn: () => api<ChallengeListResponse>("/coach/challenges"),
   });
 }
@@ -124,6 +127,7 @@ export function useDeleteChallenge(id: string) {
 export function useTeamDuels() {
   return useQuery({
     queryKey: [...challengeKeys.coach(), "duels"],
+    gcTime: TAB_CACHE_MS,
     queryFn: () => api<TeamDuelListResponse>("/coach/challenges/duels"),
   });
 }
@@ -180,6 +184,7 @@ export function useDeclineDuel() {
 export function useDiscoverChallenges() {
   return useQuery({
     queryKey: [...challengeKeys.mine(), "discover"],
+    gcTime: TAB_CACHE_MS,
     queryFn: () => api<ChallengeListResponse>("/me/challenges/discover"),
   });
 }
@@ -244,6 +249,7 @@ export function useNicknameCheck(nickname: string) {
 export function useMyBadges() {
   return useQuery({
     queryKey: badgeKeys.mine(),
+    gcTime: TAB_CACHE_MS,
     queryFn: () => api<BadgeListResponse>("/me/badges"),
   });
 }
