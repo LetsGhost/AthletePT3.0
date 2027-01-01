@@ -10,7 +10,11 @@ export function motionAllowed() {
 }
 
 /** Einmaliger Übergang. Danach bleibt kein Stil am Element zurück. */
-export function animate(element: Element | null | undefined, keyframes: Keyframe[]) {
+export function animate(
+  element: Element | null | undefined,
+  keyframes: Keyframe[],
+  options?: KeyframeAnimationOptions,
+) {
   if (!element || !motionAllowed()) return;
-  element.animate(keyframes, { duration: DURATION_MS, easing: EASE_OUT });
+  element.animate(keyframes, { duration: DURATION_MS, easing: EASE_OUT, ...options });
 }

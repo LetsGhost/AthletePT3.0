@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useCountUp } from "@/lib/use-count-up";
@@ -10,6 +10,7 @@ import { Collapse } from "./collapse";
 import { Dialog } from "./dialog";
 import { DialogSlot } from "./dialog-slot";
 import { Frozen } from "./frozen";
+import { Glide } from "./glide";
 import { SegmentedControl } from "./segmented-control";
 import { SlidePanel } from "./slide-panel";
 import { Toaster } from "./toast";
@@ -188,5 +189,56 @@ describe("useCountUp", () => {
     reduceMotion(true);
     render(<Example enabled />);
     expect(screen.getByText("52 min")).toBeInTheDocument();
+  });
+});
+
+describe("Glide", () => {
+  /** jsdom rechnet kein Layout: Alles unter dem Inhalt steht so tief, wie Zeilen darin stehen. */
+  const page = (step: number, lines: number, below: ReactNode = <p>Darunter</p>) => (
+    <main>
+      <section>
+        <Glide step={step}>{"x".repeat(lines)}</Glide>
+      </section>
+      <div style={{ display: "contents" }}>{below}</div>
+    </main>
+  );
+  const moved = () => animate.mock.contexts.map((element) => (element as Element).textContent);
+
+  beforeEach(() => {
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: Element,
+    ) {
+      const lines = document.querySelector("section")!.textContent.length;
+      return this.tagName === "P" ? new DOMRect(0, lines * 20, 300, 50) : new DOMRect();
+    });
+  });
+
+  it("lässt Elemente unter dem Inhalt an den neuen Platz gleiten", () => {
+    const { rerender } = render(page(1, 5));
+    rerender(page(2, 12));
+    expect(moved()).toEqual(["Darunter"]);
+    expect(animate.mock.lastCall![0]).toEqual([
+      { transform: "translateY(-140px)" },
+      { transform: "translateY(0)" },
+    ]);
+    expect(animate.mock.lastCall![1]).toMatchObject({ composite: "add" });
+  });
+
+  it("bewegt nichts ohne neuen Inhalt oder bei gleicher Höhe", () => {
+    const { rerender } = render(page(1, 5));
+    rerender(page(2, 5));
+    rerender(page(2, 12));
+    expect(animate).not.toHaveBeenCalled();
+  });
+
+  it("verschiebt den fixierten Pausen-Timer nicht", () => {
+    const timer = (
+      <p>
+        <span role="timer">1:30</span>
+      </p>
+    );
+    const { rerender } = render(page(1, 5, timer));
+    rerender(page(2, 12, timer));
+    expect(animate).not.toHaveBeenCalled();
   });
 });

@@ -19,6 +19,7 @@ import {
 } from "@tanstack/react-query";
 
 import { api } from "@/lib/api";
+import { TAB_CACHE_MS } from "@/lib/query-cache";
 
 export const WORKOUT_PAGE_SIZE = 10;
 
@@ -45,6 +46,7 @@ const weekQuery = (week: string | null) => (week ? `?week=${week}` : "");
 export function useMyWeek(week: string | null = null) {
   return useQuery({
     queryKey: workoutKeys.myWeek(week),
+    gcTime: TAB_CACHE_MS,
     queryFn: () => api<WeekView>(`/me/week${weekQuery(week)}`),
     placeholderData: keepPreviousData,
   });
@@ -54,6 +56,7 @@ export function useMyWeek(week: string | null = null) {
 export function useMyWorkouts() {
   return useInfiniteQuery({
     queryKey: workoutKeys.myList(),
+    gcTime: TAB_CACHE_MS,
     queryFn: ({ pageParam }) =>
       api<WorkoutLogListResponse>(
         `/me/workout-logs?page=${pageParam}&pageSize=${WORKOUT_PAGE_SIZE}`,

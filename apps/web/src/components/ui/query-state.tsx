@@ -6,6 +6,7 @@ import { animate } from "@/lib/motion";
 
 import { Alert } from "./alert";
 import { Button } from "./button";
+import { Glide } from "./glide";
 
 interface QueryStateProps<T> {
   query: UseQueryResult<T>;
@@ -32,8 +33,7 @@ function LoadedContent({ fadeIn, children }: { fadeIn: boolean; children: ReactN
   );
 }
 
-/** Einheitliche Lade- und Fehlerzustände für Abfragen, inklusive „Erneut versuchen“. */
-export function QueryState<T>({ query, loading, children }: QueryStateProps<T>) {
+function QueryContent<T>({ query, loading, children }: QueryStateProps<T>) {
   const [startedPending] = useState(query.isPending);
   if (query.isPending) {
     return (
@@ -60,6 +60,18 @@ export function QueryState<T>({ query, loading, children }: QueryStateProps<T>) 
     );
   }
   return <LoadedContent fadeIn={startedPending}>{children(query.data)}</LoadedContent>;
+}
+
+/**
+ * Einheitliche Lade- und Fehlerzustände für Abfragen, inklusive „Erneut versuchen“. Ändert sich
+ * dabei die Höhe, rückt alles darunter weich nach.
+ */
+export function QueryState<T>(props: QueryStateProps<T>) {
+  return (
+    <Glide step={`${props.query.status}-${props.query.dataUpdatedAt}`}>
+      <QueryContent {...props} />
+    </Glide>
+  );
 }
 
 /** Graue Platzhalter-Zeilen mit Schimmer. */

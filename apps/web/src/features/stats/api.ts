@@ -6,6 +6,7 @@ import type {
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 
 import { api } from "@/lib/api";
+import { TAB_CACHE_MS } from "@/lib/query-cache";
 
 /** Unter `workouts`, damit neue Protokolle die Analyse automatisch neu laden. */
 export const statsKeys = {
@@ -27,6 +28,7 @@ const deviatingQuery = (excludeDeviating: boolean) =>
 export function useMyStats() {
   return useQuery({
     queryKey: statsKeys.mine(),
+    gcTime: TAB_CACHE_MS,
     queryFn: () => api<ExerciseStatsListResponse>("/me/exercise-stats"),
   });
 }
@@ -47,6 +49,7 @@ export function useMyExerciseStats(exerciseId: string, excludeDeviating = false)
 export function useMyActivity(month: string | null) {
   return useQuery({
     queryKey: statsKeys.myActivity(month),
+    gcTime: TAB_CACHE_MS,
     queryFn: () => api<ActivityResponse>(`/me/activity${monthQuery(month)}`),
     placeholderData: keepPreviousData,
   });

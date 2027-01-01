@@ -1,15 +1,22 @@
-import { badgeTierLabels, badgeTiers } from "@athletept/shared";
+import { badgeTierLabels, badgeTiers, type BadgeListResponse } from "@athletept/shared";
 import { ChevronRight } from "lucide-react";
 import { Link } from "react-router";
+
+import { QueryState } from "@/components/ui/query-state";
 
 import { useMyBadges } from "./api";
 import { BadgeMedal } from "./badge-visuals";
 
 /** Teaser auf der Fortschritt-Seite: die höchsten drei Abzeichen. */
 export function MyBadgesCard() {
-  const badges = useMyBadges();
-  if (!badges.data) return <div className="skeleton h-28 rounded-tile" />;
-  const { items, earnedCount } = badges.data;
+  return (
+    <QueryState query={useMyBadges()} loading={<div className="skeleton h-28 rounded-tile" />}>
+      {(data) => <BadgesTeaser {...data} />}
+    </QueryState>
+  );
+}
+
+function BadgesTeaser({ items, earnedCount }: BadgeListResponse) {
   const rank = (tier: (typeof badgeTiers)[number] | null) => (tier ? badgeTiers.indexOf(tier) : -1);
   const top = [...items]
     .filter((b) => b.tier)

@@ -17,6 +17,7 @@ import {
 } from "@tanstack/react-query";
 
 import { api } from "@/lib/api";
+import { TAB_CACHE_MS } from "@/lib/query-cache";
 
 export type ExerciseFilters = Omit<ExerciseListQuery, "page" | "pageSize">;
 
@@ -137,6 +138,7 @@ const noticeKey = [...exerciseKeys.all, "notices"] as const;
 export function useExerciseNotices({ enabled = true }: { enabled?: boolean } = {}) {
   return useQuery({
     queryKey: noticeKey,
+    gcTime: TAB_CACHE_MS,
     queryFn: () => api<ExerciseNoticeListResponse>("/exercises/notices"),
     enabled,
   });
